@@ -1010,20 +1010,24 @@ if RENDERER_USE_DRAWPOLY then
         return o;
     }
     // Pixel shader
-    // Consume the interpolated attributes and multiplies the texture sample by color, avoiding per-pixel reconstruction rounding
+    // Consume interpolated UV/color and match UnlitGeneric's alpha modulation
     sampler BASETEXTURE : register(s0);
+    float4 Controls : register(c0);
     struct PS_INPUT { float2 uv : TEXCOORD0; float4 col : COLOR0; };
     float4 main(PS_INPUT frag) : COLOR {
-        return tex2D(BASETEXTURE, frag.uv) * frag.col;
+        float4 texel = tex2D(BASETEXTURE, frag.uv);
+        // Keep the enable uniform: a literal 1 folds away the stock rounding behavior
+        float alpha = lerp(texel.a, texel.a * frag.col.a, Controls.x);
+        return float4(texel.rgb * frag.col.rgb, alpha);
     }
     ]]
     -- First 12 hex digits of the compiled .vcs SHA-256 avoid stale mounted/cached shader versions
     local DRAWPOLY_VXS_NAME = "imgui_drawpoly_8859f08d392b_vs20"
-    local DRAWPOLY_PXS_NAME = "imgui_drawpoly_2fb64f19eff6_ps20b"
+    local DRAWPOLY_PXS_NAME = "imgui_drawpoly_381f2d49c219_ps20b"
     local DRAWPOLY_SHADER_GMA =
         "R01BRAMAAAAAAAAAAAAAAAAAAAAAAER5bmFtaWMgbW9kZWwgbWF0cml4IGF0dHJpYnV0ZXMAe30AaW1ndWktbHVhAAEAAAAB" ..
         "AAAAc2hhZGVycy9meGMvaW1ndWlfZHJhd3BvbHlfODg1OWYwOGQzOTJiX3ZzMjAudmNzAPwBAAAAAAAAxJFDMQIAAABzaGFk" ..
-        "ZXJzL2Z4Yy9pbWd1aV9kcmF3cG9seV8yZmI2NGYxOWVmZjZfcHMyMGIudmNzAOoAAAAAAAAA8Klg5gAAAAAGAAAAAQAAAAEA" ..
+        "ZXJzL2Z4Yy9pbWd1aV9kcmF3cG9seV8zODFmMmQ0OWMyMTlfcHMyMGIudmNzABwBAAAAAAAAT752wgAAAAAGAAAAAQAAAAEA" ..
         "AAAAAAAAAAAAAAIAAAA+ARAVAAAAADAAAAD//////AEAAAAAAADEAQBATFpNQegDAACzAQAAXQAAAAEAAGi2XZCGP1vCD/sz" ..
         "WQ/z2x60O6wdG381s548wNBDvxwXbggsVTe/dF+IOLs0BZwT/rtWHIejY6RT+MKsIbwAXa/w0JYJGqrgQ1ogVg75oqFIUhtv" ..
         "bPK5UKzhYmtZQYvqs7jbs6GnwlGUH2giIPSc6LYEn1hcCTQ4cpOhNfT2IzOM5HPyW124lzKF1gdD3Rk0BXqdpDso1vmM6la2" ..
@@ -1031,16 +1035,16 @@ if RENDERER_USE_DRAWPOLY then
         "dMOdu/ZtLaq8fQhvW/1HSF/Wdjsb+LnSUt5VW7MGwQd0A7amXbwwLHdkO2C7vYf2U4YHdZjke4r+QZkyPvTJuxdvzTZQisuC" ..
         "lcrJ/N3rO3vtnEzrbwGeQNwNOHFvH4RjXfPqRtFSnpLC8BYCUfG/T27w2BRCdHbVCAFH5DvEO9QwDiMKrqoO20B1/rjf0+f0" ..
         "dSbl6fBAyjbOPEbVUsh1twVv47PLhL581LS2w1FcaV4ZOTajEB3KoBWtzY3k/V3jy2aYTgq1bNmB8a3QKAD/////BgAAAAEA" ..
-        "AAABAAAAAAAAAAAAAAACAAAAJbUvNgAAAAAwAAAA/////+oAAAAAAAAAsgAAQExaTUHkAAAAoQAAAF0AAAABAABotX4vfk80" ..
-        "Zxw6WBp/eI3RSCNVMQyLbN/5m18utJHKNfraQ2GD0MXbHA/IbUL/b3C32e7HDDVH2umGlxlvAMKhxIOAS5rrhsi9Fi81O19/" ..
-        "doylu1WtbrActKsq/fYxaD5K1bWgQ4cyRuebvWVq2ZvNYw2iAcXWZI5IvJ2lk8oaCiSa6F8Xh7f6vqpHJOzKT97A5mW9EVT5" ..
-        "7l2v32CeAAD/////VMKifA=="
+        "AAABAAAAAAAAAAAAAAACAAAA+q/gsgAAAAAwAAAA/////xwBAAAAAAAA5AAAQExaTUE8AQAA0wAAAF0AAAABAABoi138BUEn" ..
+        "ee7Hl5Na6VMOaUKXvmfIJjZXEljb6ycDk/8mmebG8KjBg8EmJj4Q1C/W+D7m+Zv3Io2IRHsDUtWnOG/6+3/w8jLosLwIQDm2" ..
+        "hN3+qDLATHg7eKJmwR6RxGQACiyENSX3uKUQ6nRL7FtbS9fOVXVPWNFL6EVm2tzlfbWVBfKkiH2FILccG+qcrcckViSfGUMv" ..
+        "YqE1TDecauoQlOAWql1WcsdUheb+/SPQvzYStrqqSq6Q+eoUBREK9CgXRyPDvUT84uxrJcdDPvoAAP////95bg3F"
 
     local err
     local pxs_path = "shaders/fxc/" .. DRAWPOLY_PXS_NAME .. ".vcs"
     local vxs_path = "shaders/fxc/" .. DRAWPOLY_VXS_NAME .. ".vcs"
     if not file.Exists(pxs_path, "GAME") or not file.Exists(vxs_path, "GAME") then
-        local archive_path = "imgui_shaders/" .. DRAWPOLY_VXS_NAME .. ".gma"
+        local archive_path = "imgui_shaders/" .. DRAWPOLY_VXS_NAME .. "_" .. DRAWPOLY_PXS_NAME .. ".gma"
         file.CreateDir("imgui_shaders")
         if not file.Write(archive_path, util.Base64Decode(DRAWPOLY_SHADER_GMA)) then
             err = "Unable to write the embedded DrawPoly shader archive"
@@ -1064,7 +1068,8 @@ if RENDERER_USE_DRAWPOLY then
         ["$writealpha"] = 1,
         ["$writedepth"] = 0,
         ["$linearwrite"           ] = 1,
-        ["$linearread_basetexture"] = 1
+        ["$linearread_basetexture"] = 1,
+        ["$c0_x"] = 1 -- Vertex alpha enable
     })
     if poly_mat:IsError() then
         err = "Unable to create the DrawPoly shader material"
