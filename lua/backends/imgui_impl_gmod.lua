@@ -980,7 +980,7 @@ end
 
 -- NOTE FOR THIS ALTERNATIVE, SLOWER RENDERER:
 --  - Driver failures may go undetected.
---  - Tested on Windows x64/Proton; isolated 1/255 color/alpha rounding differences.
+--  - Imaging result byte-exact with mesh in tested Windows x64/Proton cases; other configurations remain unverified
 --  - Requires affine model transforms; temporarily carries vertex attributes in model registers c58-c60
 --  - Build <name>_vs2x.hlsl and <name>_ps2x.hlsl with SCell555/ShaderCompile -ver 20b /O 3 and native d3dcompiler_47.
 --    Wine's builtin compiler ignored register assignments in testing.
@@ -997,7 +997,11 @@ if RENDERER_USE_DRAWPOLY then
     float4 Decode(float2 packed) {
         float2 high = floor(packed / 256.0);
         float2 low = packed - high * 256.0;
-        return float4(low.x, high.x, low.y, high.y) / 255.0;
+        // Split the quotient to match UNORM8 conversion instead of one rounded reciprocal multiply
+        float4 bytes = float4(low.x, high.x, low.y, high.y);
+        float4 highPart = floor(bytes * (65536.0 / 255.0)) / 65536.0;
+        float4 remainder = bytes - highPart * 255.0;
+        return highPart + remainder * (1.0 / 255.0);
     }
     VS_OUTPUT main(VS_INPUT v) {
         VS_OUTPUT o;
@@ -1022,23 +1026,24 @@ if RENDERER_USE_DRAWPOLY then
     }
     ]]
     -- First 12 hex digits of the compiled .vcs SHA-256 avoid stale mounted/cached shader versions
-    local DRAWPOLY_VXS_NAME = "imgui_drawpoly_8859f08d392b_vs20"
+    local DRAWPOLY_VXS_NAME = "imgui_drawpoly_8411682c9297_vs20"
     local DRAWPOLY_PXS_NAME = "imgui_drawpoly_381f2d49c219_ps20b"
     local DRAWPOLY_SHADER_GMA =
         "R01BRAMAAAAAAAAAAAAAAAAAAAAAAER5bmFtaWMgbW9kZWwgbWF0cml4IGF0dHJpYnV0ZXMAe30AaW1ndWktbHVhAAEAAAAB" ..
-        "AAAAc2hhZGVycy9meGMvaW1ndWlfZHJhd3BvbHlfODg1OWYwOGQzOTJiX3ZzMjAudmNzAPwBAAAAAAAAxJFDMQIAAABzaGFk" ..
+        "AAAAc2hhZGVycy9meGMvaW1ndWlfZHJhd3BvbHlfODQxMTY4MmM5Mjk3X3ZzMjAudmNzAEMCAAAAAAAA7WsmXgIAAABzaGFk" ..
         "ZXJzL2Z4Yy9pbWd1aV9kcmF3cG9seV8zODFmMmQ0OWMyMTlfcHMyMGIudmNzABwBAAAAAAAAT752wgAAAAAGAAAAAQAAAAEA" ..
-        "AAAAAAAAAAAAAAIAAAA+ARAVAAAAADAAAAD//////AEAAAAAAADEAQBATFpNQegDAACzAQAAXQAAAAEAAGi2XZCGP1vCD/sz" ..
-        "WQ/z2x60O6wdG381s548wNBDvxwXbggsVTe/dF+IOLs0BZwT/rtWHIejY6RT+MKsIbwAXa/w0JYJGqrgQ1ogVg75oqFIUhtv" ..
-        "bPK5UKzhYmtZQYvqs7jbs6GnwlGUH2giIPSc6LYEn1hcCTQ4cpOhNfT2IzOM5HPyW124lzKF1gdD3Rk0BXqdpDso1vmM6la2" ..
-        "Iwvv7WiEOLGGsofVgB3yqE8H4W6Ta6VzbU04+gK1ZftjyPFd7hqpG+GqsvMoWkO75fhDVm0MVIcE1pjkzd4GJFP//xanUVxg" ..
-        "dMOdu/ZtLaq8fQhvW/1HSF/Wdjsb+LnSUt5VW7MGwQd0A7amXbwwLHdkO2C7vYf2U4YHdZjke4r+QZkyPvTJuxdvzTZQisuC" ..
-        "lcrJ/N3rO3vtnEzrbwGeQNwNOHFvH4RjXfPqRtFSnpLC8BYCUfG/T27w2BRCdHbVCAFH5DvEO9QwDiMKrqoO20B1/rjf0+f0" ..
-        "dSbl6fBAyjbOPEbVUsh1twVv47PLhL581LS2w1FcaV4ZOTajEB3KoBWtzY3k/V3jy2aYTgq1bNmB8a3QKAD/////BgAAAAEA" ..
-        "AAABAAAAAAAAAAAAAAACAAAA+q/gsgAAAAAwAAAA/////xwBAAAAAAAA5AAAQExaTUE8AQAA0wAAAF0AAAABAABoi138BUEn" ..
-        "ee7Hl5Na6VMOaUKXvmfIJjZXEljb6ycDk/8mmebG8KjBg8EmJj4Q1C/W+D7m+Zv3Io2IRHsDUtWnOG/6+3/w8jLosLwIQDm2" ..
-        "hN3+qDLATHg7eKJmwR6RxGQACiyENSX3uKUQ6nRL7FtbS9fOVXVPWNFL6EVm2tzlfbWVBfKkiH2FILccG+qcrcckViSfGUMv" ..
-        "YqE1TDecauoQlOAWql1WcsdUheb+/SPQvzYStrqqSq6Q+eoUBREK9CgXRyPDvUT84uxrJcdDPvoAAP////95bg3F"
+        "AAAAAAAAAAAAAAIAAAC7dzzEAAAAADAAAAD/////QwIAAAAAAAALAgBATFpNQfwEAAD6AQAAXQAAAAEAAGi7XZyFv1u+q2vQ" ..
+        "uuxJ00wR+kWhTFaPkIbKEIuUY1eYPiDtGidWvGhEOprGfImj+DKleOwuz2xOhrPZOWVvlfGJn1b/M7vl2rVw9jdV+a6K3A4f" ..
+        "IZGtX7aykpRZAkSM4FO3E2gW0VfcjhsQKR796HiDTsnPdaNHOwMdAdHQUujnNy6hKezR3jtKWXueMlYAQV9GYPXXqSyNGECX" ..
+        "YtT4GzISOA024K7NnsrterxJhyIwq+nV8Uyru3WcSmqA6kEmFfBo7fW3erkud3p1uaGmE1C3KSGyCg8Dt7bJbz0Oz1Ypf282" ..
+        "GMnPXh3wGf3uVyVcxCA+PH/qWK5M6oCyLF/LP0Vc+l4kxNIwUh7hBBjTeermuOHuPQ39hIB2dwLNIULZ/VobIDZs0u4m7DOl" ..
+        "a28cg2zRxRVOvbvRVUcjAkWQst7/WPzd1Z8PysKTW1KBr2Z0oUoxyXORIXXgv3mo8RpHN8kteBgbXuVyyBpqMoCW3f/ma7qj" ..
+        "KpuZoqSM6JK+jfxluAfybxlNsM2uxoBTFcqLE67tEJrPsBEs5qNqNQZZ1syw9G452A1q3+X23lPSNTNF6Ispm/wXnXQPlS31" ..
+        "Aoc/F3hFezPJvsuS8FaIcH+oDBrg2VEQ5XiE0wNjrkbeVEBshs1Ea9MsTTJe+ijt8AsbowiKXWmqLiZAAP////8GAAAAAQAA" ..
+        "AAEAAAAAAAAAAAAAAAIAAAD6r+CyAAAAADAAAAD/////HAEAAAAAAADkAABATFpNQTwBAADTAAAAXQAAAAEAAGiLXfwFQSd5" ..
+        "7seXk1rpUw5pQpe+Z8gmNlcSWNvrJwOT/yaZ5sbwqMGDwSYmPhDUL9b4Pub5m/cijYhEewNS1ac4b/r7f/DyMuiwvAhAObaE" ..
+        "3f6oMsBMeDt4ombBHpHEZAAKLIQ1Jfe4pRDqdEvsW1tL185VdU9Y0UvoRWba3OV9tZUF8qSIfYUgtxwb6pytxyRWJJ8ZQy9i" ..
+        "oTVMN5xq6hCU4BaqXVZyx1SF5v79I9C/NhK2uqpKrpD56hQFEQr0KBdHI8O9RPzi7Gslx0M++gAA/////8PgTvc="
 
     local err
     local pxs_path = "shaders/fxc/" .. DRAWPOLY_PXS_NAME .. ".vcs"
