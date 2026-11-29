@@ -981,48 +981,70 @@ end
 -- NOTE FOR THIS ALTERNATIVE, SLOWER RENDERER:
 --  - Driver failures may go undetected.
 --  - Tested on Windows x64/Proton; isolated 1/255 color/alpha rounding differences.
---  - Build <name>_ps2x.hlsl with SCell555/ShaderCompile -ver 20b /O 3 and native d3dcompiler_47.
+--  - Requires affine model transforms; temporarily carries vertex attributes in model registers c58-c60
+--  - Build <name>_vs2x.hlsl and <name>_ps2x.hlsl with SCell555/ShaderCompile -ver 20b /O 3 and native d3dcompiler_47.
 --    Wine's builtin compiler ignored register assignments in testing.
 if RENDERER_USE_DRAWPOLY then
     --[[
-    sampler BASETEXTURE : register(s0);
-    float4 V0 : register(c11);
-    float4 V1 : register(c12);
-    float4 V2 : register(c13);
-    struct PS_INPUT { float2 bary : TEXCOORD0; };
-    float4 Color(float2 packed) {
+    // Vertex shader
+    // Reconstruct per-vertex UV/color from the model registers before hardware interpolation
+    float4 V0 : register(c58);
+    float4 V1 : register(c59);
+    float4 V2 : register(c60);
+    float4x4 ViewProj : register(c8);
+    struct VS_INPUT { float3 pos : POSITION; float2 uv : TEXCOORD0; };
+    struct VS_OUTPUT { float4 pos : POSITION; float2 uv : TEXCOORD0; float4 col : COLOR0; };
+    float4 Decode(float2 packed) {
         float2 high = floor(packed / 256.0);
         float2 low = packed - high * 256.0;
         return float4(low.x, high.x, low.y, high.y) / 255.0;
     }
+    VS_OUTPUT main(VS_INPUT v) {
+        VS_OUTPUT o;
+        o.pos = mul(float4(v.pos.xy, v.uv.x, 1), ViewProj);
+        float3 w = float3(v.uv.y < 0.5 ? 1 : 0, (v.uv.y >= 0.5 && v.uv.y < 1.5) ? 1 : 0, v.uv.y >= 1.5 ? 1 : 0);
+        // One-hot dot products avoid selector arithmetic perturbing the original attributes
+        o.uv = float2(dot(float3(V0.x, V1.x, V2.x), w), dot(float3(V0.y, V1.y, V2.y), w));
+        float4 a = Decode(V0.zw), b = Decode(V1.zw), c = Decode(V2.zw);
+        o.col = float4(dot(float3(a.r, b.r, c.r), w), dot(float3(a.g, b.g, c.g), w), dot(float3(a.b, b.b, c.b), w), dot(float3(a.a, b.a, c.a), w));
+        return o;
+    }
+    // Pixel shader
+    // Consume the interpolated attributes and multiplies the texture sample by color, avoiding per-pixel reconstruction rounding
+    sampler BASETEXTURE : register(s0);
+    struct PS_INPUT { float2 uv : TEXCOORD0; float4 col : COLOR0; };
     float4 main(PS_INPUT frag) : COLOR {
-        float3 w = float3(1 - frag.bary.x - frag.bary.y, frag.bary.x, frag.bary.y);
-        float2 uv = V0.xy * w.x + V1.xy * w.y + V2.xy * w.z;
-        float4 col = Color(V0.zw) * w.x + Color(V1.zw) * w.y + Color(V2.zw) * w.z;
-        return tex2D(BASETEXTURE, uv) * col;
+        return tex2D(BASETEXTURE, frag.uv) * frag.col;
     }
     ]]
     -- First 12 hex digits of the compiled .vcs SHA-256 avoid stale mounted/cached shader versions
-    local DRAWPOLY_SHADER_NAME = "imgui_gmod_drawpoly_a3478dcbb953_ps20b"
+    local DRAWPOLY_VXS_NAME = "imgui_drawpoly_8859f08d392b_vs20"
+    local DRAWPOLY_PXS_NAME = "imgui_drawpoly_2fb64f19eff6_ps20b"
     local DRAWPOLY_SHADER_GMA =
-        "R01BRAMAAAAAAAAAAAAAAAAAAAAAAEltR3VpIERyYXdQb2x5IHNoYWRlcgB7fQBpbWd1aS1sdWEAAQAAAAEAAABzaGFkZXJz" ..
-        "L2Z4Yy9pbWd1aV9nbW9kX2RyYXdwb2x5X2EzNDc4ZGNiYjk1M19wczIwYi52Y3MAzQEAAAAAAAAIqtonAAAAAAYAAAABAAAA" ..
-        "AQAAAAAAAAAAAAAAAgAAAHpW7XQAAAAAMAAAAP/////NAQAAAAAAAJUBAEBMWk1BiAMAAIQBAABdAAAAAQAAaJ5d8ARBJ5gk" ..
-        "0FGCwM/NcEDp5xwpM4m3j0FlrRip0aJQ9vmNprqDC0NH42CkuwTkjEhv0GeY2wFLC0vjlxkt7KpaQ/XWYRG6i6LcvzSPBkNk" ..
-        "jXUPlsOBmwKCaGfF2qM0RlG2ynK6FyPWu2qigrmyOxTtoK/m1CBC2Gm32kTIb5vdVKru8+Na1ddjXvNwLfmVSLnGhL/uYcp3" ..
-        "9p0cpMleRQEN2FUUkxgfYA0Nz6kEvZvstB5gpmuZzsw6A3/+XnIVYECpXHjCFe2p6Oc0yPIm8Mz2fCpF3xTelkkkujcrRpuv" ..
-        "cegJi3ptCJ3I+W5MTk4aI3ttmL6uR67D8g1hoYMkWzUUqhVGLPWGUy9P15wgPCPNPsbJ02hYDTwzrPP0Lqpcbc6YIZIA+Pmm" ..
-        "vXV/N0iRZ+koiqK23gcIHtkh+krHqt2YKY9EJOIsTCPbx5aPv3FhfRwBS/gvbZY4ZhHQxda7Nc/lYCz/PbhrIn88qlbSPKCk" ..
-        "RkxSh8bYukgsn5UOPpyGAAD/////YYg+aQ=="
+        "R01BRAMAAAAAAAAAAAAAAAAAAAAAAER5bmFtaWMgbW9kZWwgbWF0cml4IGF0dHJpYnV0ZXMAe30AaW1ndWktbHVhAAEAAAAB" ..
+        "AAAAc2hhZGVycy9meGMvaW1ndWlfZHJhd3BvbHlfODg1OWYwOGQzOTJiX3ZzMjAudmNzAPwBAAAAAAAAxJFDMQIAAABzaGFk" ..
+        "ZXJzL2Z4Yy9pbWd1aV9kcmF3cG9seV8yZmI2NGYxOWVmZjZfcHMyMGIudmNzAOoAAAAAAAAA8Klg5gAAAAAGAAAAAQAAAAEA" ..
+        "AAAAAAAAAAAAAAIAAAA+ARAVAAAAADAAAAD//////AEAAAAAAADEAQBATFpNQegDAACzAQAAXQAAAAEAAGi2XZCGP1vCD/sz" ..
+        "WQ/z2x60O6wdG381s548wNBDvxwXbggsVTe/dF+IOLs0BZwT/rtWHIejY6RT+MKsIbwAXa/w0JYJGqrgQ1ogVg75oqFIUhtv" ..
+        "bPK5UKzhYmtZQYvqs7jbs6GnwlGUH2giIPSc6LYEn1hcCTQ4cpOhNfT2IzOM5HPyW124lzKF1gdD3Rk0BXqdpDso1vmM6la2" ..
+        "Iwvv7WiEOLGGsofVgB3yqE8H4W6Ta6VzbU04+gK1ZftjyPFd7hqpG+GqsvMoWkO75fhDVm0MVIcE1pjkzd4GJFP//xanUVxg" ..
+        "dMOdu/ZtLaq8fQhvW/1HSF/Wdjsb+LnSUt5VW7MGwQd0A7amXbwwLHdkO2C7vYf2U4YHdZjke4r+QZkyPvTJuxdvzTZQisuC" ..
+        "lcrJ/N3rO3vtnEzrbwGeQNwNOHFvH4RjXfPqRtFSnpLC8BYCUfG/T27w2BRCdHbVCAFH5DvEO9QwDiMKrqoO20B1/rjf0+f0" ..
+        "dSbl6fBAyjbOPEbVUsh1twVv47PLhL581LS2w1FcaV4ZOTajEB3KoBWtzY3k/V3jy2aYTgq1bNmB8a3QKAD/////BgAAAAEA" ..
+        "AAABAAAAAAAAAAAAAAACAAAAJbUvNgAAAAAwAAAA/////+oAAAAAAAAAsgAAQExaTUHkAAAAoQAAAF0AAAABAABotX4vfk80" ..
+        "Zxw6WBp/eI3RSCNVMQyLbN/5m18utJHKNfraQ2GD0MXbHA/IbUL/b3C32e7HDDVH2umGlxlvAMKhxIOAS5rrhsi9Fi81O19/" ..
+        "doylu1WtbrActKsq/fYxaD5K1bWgQ4cyRuebvWVq2ZvNYw2iAcXWZI5IvJ2lk8oaCiSa6F8Xh7f6vqpHJOzKT97A5mW9EVT5" ..
+        "7l2v32CeAAD/////VMKifA=="
 
     local err
-    local shader_path = "shaders/fxc/" .. DRAWPOLY_SHADER_NAME .. ".vcs"
-    if not file.Exists(shader_path, "GAME") then
-        local archive_path = "imgui_shaders/" .. DRAWPOLY_SHADER_NAME .. ".gma"
+    local pxs_path = "shaders/fxc/" .. DRAWPOLY_PXS_NAME .. ".vcs"
+    local vxs_path = "shaders/fxc/" .. DRAWPOLY_VXS_NAME .. ".vcs"
+    if not file.Exists(pxs_path, "GAME") or not file.Exists(vxs_path, "GAME") then
+        local archive_path = "imgui_shaders/" .. DRAWPOLY_VXS_NAME .. ".gma"
         file.CreateDir("imgui_shaders")
         if not file.Write(archive_path, util.Base64Decode(DRAWPOLY_SHADER_GMA)) then
             err = "Unable to write the embedded DrawPoly shader archive"
-        elseif not game.MountGMA("data/" .. archive_path) or not file.Exists(shader_path, "GAME") then
+        elseif not game.MountGMA("data/" .. archive_path) or not file.Exists(pxs_path, "GAME") or not file.Exists(vxs_path, "GAME") then
             err = "Unable to mount the embedded DrawPoly shader archive"
         end
     end
@@ -1032,8 +1054,9 @@ if RENDERER_USE_DRAWPOLY then
     end
 
     local poly_mat = CreateMaterial(GMOD_MaterialName(g_InstanceId) .. "_drawpoly", "screenspace_general", {
-        ["$pixshader"  ] = DRAWPOLY_SHADER_NAME,
-        ["$basetexture"] = "error",
+        ["$pixshader"   ] = DRAWPOLY_PXS_NAME,
+        ["$vertexshader"] = DRAWPOLY_VXS_NAME,
+        ["$basetexture" ] = "error",
         ["$vertextransform"] = 1,
         ["$ignorez"] = 1,
         ["$cull"   ] = 0,
@@ -1052,14 +1075,18 @@ if RENDERER_USE_DRAWPOLY then
     local params = Matrix()
     local poly_verts = {
         { x = 0, y = 0, u = 0, v = 0 },
-        { x = 0, y = 0, u = 1, v = 0 },
-        { x = 0, y = 0, u = 0, v = 1 }
+        { x = 0, y = 0, u = 0, v = 1 },
+        { x = 0, y = 0, u = 0, v = 2 }
     }
 
     --- @param idx_data ImDrawIdx[]
     --- @param vtx_data ImDrawVert[]
     --- @param pcmd     ImDrawCmd
     function DrawIndexed(idx_data, vtx_data, pcmd)
+        local caller = cam.GetModelMatrix()
+        local m11, m12, m14 = caller:GetField(1, 1), caller:GetField(1, 2), caller:GetField(1, 4)
+        local m21, m22, m24 = caller:GetField(2, 1), caller:GetField(2, 2), caller:GetField(2, 4)
+        local m31, m32, m34 = caller:GetField(3, 1), caller:GetField(3, 2), caller:GetField(3, 4)
         local paint = surface.GetPanelPaintState()
         local old_color = surface.GetDrawColor()
         local old_alpha = surface.GetAlphaMultiplier()
@@ -1073,22 +1100,25 @@ if RENDERER_USE_DRAWPOLY then
             local v0 = vtx_data[pcmd.VtxOffset + idx_data[pcmd.IdxOffset + elem + 1]]
             local v1 = vtx_data[pcmd.VtxOffset + idx_data[pcmd.IdxOffset + elem + 2]]
             local v2 = vtx_data[pcmd.VtxOffset + idx_data[pcmd.IdxOffset + elem + 3]]
-            -- Surface adds the active panel origin before the caller's transform
-            poly_verts[1].x = v0[1][1] - paint.translate_x
-            poly_verts[1].y = v0[1][2] - paint.translate_y
-            poly_verts[2].x = v1[1][1] - paint.translate_x
-            poly_verts[2].y = v1[1][2] - paint.translate_y
-            poly_verts[3].x = v2[1][1] - paint.translate_x
-            poly_verts[3].y = v2[1][2] - paint.translate_y
+            -- Apply the real model transform before replacing it with attributes
+            -- DrawPoly carries world XY in position, world Z in U and the vertex selector in V
+            for n = 1, 3 do
+                local v = n == 1 and v0 or n == 2 and v1 or v2
+                local x, y = v[1][1], v[1][2]
+                poly_verts[n].x = m11 * x + m12 * y + m14 - paint.translate_x
+                poly_verts[n].y = m21 * x + m22 * y + m24 - paint.translate_y
+                poly_verts[n].u = m31 * x + m32 * y + m34
+            end
             -- Matrix rows carry UV plus two exact 16-bit packed RGBA values
             params:SetUnpacked(
                 v0[2][1], v0[2][2], bit.band(v0[3], 0xFFFF), bit.rshift(v0[3], 16),
                 v1[2][1], v1[2][2], bit.band(v1[3], 0xFFFF), bit.rshift(v1[3], 16),
                 v2[2][1], v2[2][2], bit.band(v2[3], 0xFFFF), bit.rshift(v2[3], 16),
-                0, 0, 0, 0
+                0, 0, 0, 1
             )
-            poly_mat:SetMatrix("$viewprojmat", params)
+            cam.PushModelMatrix(params, false)
             surface.DrawPoly(poly_verts)
+            cam.PopModelMatrix()
         end
 
         DisableClipping(old_clipping)
