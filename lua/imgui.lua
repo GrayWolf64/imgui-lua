@@ -556,11 +556,11 @@ end
 function ImStd.ImLineClosestPoint(a, b, p)
     local ap = p - a
     local ab_dir = b - a
-    local dot = ap.x * ab_dir.x + ap.y * ab_dir.y
+    local dot = ap[1] * ab_dir[1] + ap[2] * ab_dir[2]
     if dot < 0.0 then
         return a
     end
-    local ab_len_sqr = ab_dir.x * ab_dir.x + ab_dir.y * ab_dir.y
+    local ab_len_sqr = ab_dir[1] * ab_dir[1] + ab_dir[2] * ab_dir[2]
     if dot > ab_len_sqr then
         return b
     end
@@ -572,9 +572,9 @@ end
 --- @param c ImVec2
 --- @param p ImVec2
 function ImStd.ImTriangleContainsPoint(a, b, c, p)
-    local b1 = ((p.x - b.x) * (a.y - b.y) - (p.y - b.y) * (a.x - b.x)) < 0.0
-    local b2 = ((p.x - c.x) * (b.y - c.y) - (p.y - c.y) * (b.x - c.x)) < 0.0
-    local b3 = ((p.x - a.x) * (c.y - a.y) - (p.y - a.y) * (c.x - a.x)) < 0.0
+    local b1 = ((p[1] - b[1]) * (a[2] - b[2]) - (p[2] - b[2]) * (a[1] - b[1])) < 0.0
+    local b2 = ((p[1] - c[1]) * (b[2] - c[2]) - (p[2] - c[2]) * (b[1] - c[1])) < 0.0
+    local b3 = ((p[1] - a[1]) * (c[2] - a[2]) - (p[2] - a[2]) * (c[1] - a[1])) < 0.0
     return (b1 == b2) and (b2 == b3)
 end
 
