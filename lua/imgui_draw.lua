@@ -9,23 +9,6 @@ function ImGui._SetCurrentContext_Draw(ctx)
     GImGui = ctx
 end
 
--- LUA: Single reusable temporary for immediate value-copy operations only.
--- Do _NOT_ do anything like this: `foo(_ImVec2(a, b), _ImVec2(c, d))`
-local _ImVec2, _ImVec4 do
-local _v = ImVec2()
-local _vx = ImVec4()
---- @param x number
---- @param y number
---- @return ImVec2
-function _ImVec2(x, y) _v[1] = x; _v[2] = y; return _v end
---- @param x number
---- @param y number
---- @param z number
---- @param w number
---- @return ImVec4
-function _ImVec4(x, y, z, w) _vx[1] = x; _vx[2] = y; _vx[3] = z; _vx[4] = w; return _vx end
-end
-
 FONT_ATLAS_DEFAULT_TEX_DATA_W = 122
 FONT_ATLAS_DEFAULT_TEX_DATA_H = 27
 
@@ -6045,7 +6028,7 @@ end
 --- @param cr_max                            ImVec2
 --- @param intersect_with_current_clip_rect? bool
 function IM_DRAW_LIST:PushClipRect(cr_min, cr_max, intersect_with_current_clip_rect)
-    local cr = _ImVec4(cr_min.x, cr_min.y, cr_max.x, cr_max.y)
+    local cr = ImVec4(cr_min.x, cr_min.y, cr_max.x, cr_max.y)
 
     if intersect_with_current_clip_rect then
         local current = self._CmdHeader.ClipRect
@@ -6193,7 +6176,7 @@ function IM_DRAW_LIST:_PathArcToN(center, radius, a_min, a_max, num_segments)
     self._Path:reserve(self._Path.Size + (num_segments + 1))
     for i = 0, num_segments do
         local a = a_min + (i / num_segments) * (a_max - a_min)
-        self._Path:push_back(_ImVec2(center[1] + ImCos(a) * radius, center[2] + ImSin(a) * radius))
+        self._Path:push_back(ImVec2(center[1] + ImCos(a) * radius, center[2] + ImSin(a) * radius))
     end
 end
 
@@ -6236,9 +6219,9 @@ function IM_DRAW_LIST:PathArcTo(center, radius, a_min, a_max, num_segments)
 
         self._Path:reserve(self._Path.Size + (a_mid_samples + 1 + (a_emit_start and 1 or 0) + (a_emit_end and 1 or 0)))
 
-        if a_emit_start      then self._Path:push_back(_ImVec2(center.x + ImCos(a_min) * radius, center.y + ImSin(a_min) * radius)) end
+        if a_emit_start      then self._Path:push_back(ImVec2(center.x + ImCos(a_min) * radius, center.y + ImSin(a_min) * radius)) end
         if a_mid_samples > 0 then self:_PathArcToFastEx(center, radius, a_min_sample, a_max_sample, arc_step) end
-        if a_emit_end        then self._Path:push_back(_ImVec2(center.x + ImCos(a_max) * radius, center.y + ImSin(a_max) * radius)) end
+        if a_emit_end        then self._Path:push_back(ImVec2(center.x + ImCos(a_max) * radius, center.y + ImSin(a_max) * radius)) end
     else
         local arc_length = ImAbs(a_max - a_min)
         local circle_segment_count = self:_CalcCircleAutoSegmentCount(radius)
@@ -6269,7 +6252,7 @@ function IM_DRAW_LIST:PathEllipticalArcTo(center, radius, rot, a_min, a_max, num
         local point_y = ImSin(a) * radius.y
         local rel_x = point_x * cos_rot - point_y * sin_rot
         local rel_y = point_x * sin_rot + point_y * cos_rot
-        self._Path:push_back(_ImVec2(rel_x + center.x, rel_y + center.y))
+        self._Path:push_back(ImVec2(rel_x + center.x, rel_y + center.y))
     end
 end
 
@@ -6279,7 +6262,7 @@ local function ImBezierCubicCalc(p1, p2, p3, p4, t)
     local w2 = 3.0 * u * u * t
     local w3 = 3.0 * u * t * t
     local w4 = t * t * t
-    return _ImVec2(w1 * p1.x + w2 * p2.x + w3 * p3.x + w4 * p4.x, w1 * p1.y + w2 * p2.y + w3 * p3.y + w4 * p4.y)
+    return ImVec2(w1 * p1.x + w2 * p2.x + w3 * p3.x + w4 * p4.x, w1 * p1.y + w2 * p2.y + w3 * p3.y + w4 * p4.y)
 end
 
 local function ImBezierQuadraticCalc(p1, p2, p3, t)
@@ -6287,7 +6270,7 @@ local function ImBezierQuadraticCalc(p1, p2, p3, t)
     local w1 = u * u
     local w2 = 2.0 * u * t
     local w3 = t * t
-    return _ImVec2(w1 * p1.x + w2 * p2.x + w3 * p3.x, w1 * p1.y + w2 * p2.y + w3 * p3.y)
+    return ImVec2(w1 * p1.x + w2 * p2.x + w3 * p3.x, w1 * p1.y + w2 * p2.y + w3 * p3.y)
 end
 
 local function PathBezierCubicCurveToCasteljau(path, x1, y1, x2, y2, x3, y3, x4, y4, max_error_sqr, level)
@@ -6296,7 +6279,7 @@ local function PathBezierCubicCurveToCasteljau(path, x1, y1, x2, y2, x3, y3, x4,
     local d2 = ImAbs((x2 - x4) * dy - (y2 - y4) * dx)
     local d3 = ImAbs((x3 - x4) * dy - (y3 - y4) * dx)
     if (d2 + d3) * (d2 + d3) < max_error_sqr * (dx * dx + dy * dy) then
-        path:push_back(_ImVec2(x4, y4))
+        path:push_back(ImVec2(x4, y4))
     elseif level < 10 then
         local x12, y12 = (x1 + x2) * 0.5, (y1 + y2) * 0.5
         local x23, y23 = (x2 + x3) * 0.5, (y2 + y3) * 0.5
@@ -6314,7 +6297,7 @@ local function PathBezierQuadraticCurveToCasteljau(path, x1, y1, x2, y2, x3, y3,
     local dy = y3 - y1
     local det = (x2 - x3) * dy - (y2 - y3) * dx
     if det * det * 4.0 < max_error_sqr * (dx * dx + dy * dy) then
-        path:push_back(_ImVec2(x3, y3))
+        path:push_back(ImVec2(x3, y3))
     elseif level < 10 then
         local x12, y12 = (x1 + x2) * 0.5, (y1 + y2) * 0.5
         local x23, y23 = (x2 + x3) * 0.5, (y2 + y3) * 0.5
