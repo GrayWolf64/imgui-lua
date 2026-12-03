@@ -3752,18 +3752,9 @@ local IM_POLYLINE_CONVEX_POLY_MAX_BEVELS = 2
 
 local function IM_APPEND_VTX(draw_list, x, y, uv, col)
     local vtx = draw_list.VtxBuffer.Data[draw_list._VtxWritePtr]
-    vtx[1][1], vtx[1][2] = x, y
-    vtx[2][1], vtx[2][2] = uv[1], uv[2]
-    vtx[3] = col
-    draw_list._VtxWritePtr = draw_list._VtxWritePtr + 1
-    draw_list._VtxCurrentIdx = draw_list._VtxCurrentIdx + 1
-end
-
--- Scalar version of `IM_APPEND_VTX()`
-local function IM_APPEND_VTX_S(draw_list, x, y, uv_x, uv_y, col)
-    local vtx = draw_list.VtxBuffer.Data[draw_list._VtxWritePtr]
-    vtx[1][1], vtx[1][2] = x, y
-    vtx[2][1], vtx[2][2] = uv_x, uv_y
+    vtx[1][1] = x
+    vtx[1][2] = y
+    ImVec2_Copy(vtx[2], uv)
     vtx[3] = col
     draw_list._VtxWritePtr = draw_list._VtxWritePtr + 1
     draw_list._VtxCurrentIdx = draw_list._VtxCurrentIdx + 1
@@ -4496,7 +4487,6 @@ local function ImAlphaMultiply(col, alpha_mul)
     return bit.bor(bit.band(col, bit.bnot(IM_COL32_A_MASK)), bit.lshift(a, IM_COL32_A_SHIFT))
 end
 
---- @return float uv0_x, float uv0_y, float uv1_x, float uv1_y, float fringe
 function IM_DRAW_LIST:_SelectLineTexture(screen_thickness, flags)
     IM_ASSERT_PARANOID(screen_thickness >= 1.0)
 
@@ -4511,11 +4501,13 @@ function IM_DRAW_LIST:_SelectLineTexture(screen_thickness, flags)
         end
 
         local tex_uvs = self._Data.TexUvLines[texture_idx]
+        local uv0 = ImVec2(tex_uvs[1], tex_uvs[3])
+        local uv1 = ImVec2(tex_uvs[2], tex_uvs[3])
         local fringe = self._FringeScale * screen_thickness * tex_uvs[4]
-        return tex_uvs[1], tex_uvs[3], tex_uvs[2], tex_uvs[3], fringe
+        return uv0, uv1, fringe
     else
         local opaque_uv = self._Data.TexUvWhitePixel
-        return opaque_uv[1], opaque_uv[2], opaque_uv[1], opaque_uv[2], 0.0
+        return ImVec2(opaque_uv[1], opaque_uv[2]), ImVec2(opaque_uv[1], opaque_uv[2]), 0.0
     end
 end
 
@@ -4581,8 +4573,7 @@ function IM_DRAW_LIST:_AddPolyline(points, points_count, col, thickness, flags, 
         normals[sqr_lengths_start + points_count - 1][1] = 0.0
     end
 
-    local uv0_x, uv0_y,
-        uv1_x, uv1_y, fringe = self:_SelectLineTexture(screen_thickness, flags)
+    local uv0, uv1, fringe = self:_SelectLineTexture(screen_thickness, flags)
 
     local col_trans = bit.band(col, bit.bnot(IM_COL32_A_MASK))
 
@@ -4626,13 +4617,13 @@ function IM_DRAW_LIST:_AddPolyline(points, points_count, col, thickness, flags, 
     local len_sqr1
 
     local ratio = thickness0 / (thickness0 + thickness1)
-    local uv2_x, uv2_y = uv0_x + (uv1_x - uv0_x) * ratio, uv0_y
+    local uv2 = ImVec2(uv0[1] + (uv1[1] - uv0[1]) * ratio, uv0[2])
 
     if thickness1 > max_inner_offset then
         thickness1 = max_inner_offset
         local s = (thickness0 + thickness1) / (thickness + fringe)
-        local du = uv1_x - uv0_x
-        uv1_x = uv0_x + du * s
+        local du = uv1[1] - uv0[1]
+        uv1[1] = uv0[1] + du * s
     end
 
     local half_aa = self._FringeScale * 0.5
@@ -4649,28 +4640,26 @@ function IM_DRAW_LIST:_AddPolyline(points, points_count, col, thickness, flags, 
         n1 = normals[1]
         len_sqr1 = normals[sqr_lengths_start][1]
 
-        local p1_x, p1_y = p1[1], p1[2]
-        local dir_x, dir_y = n1[2], -n1[1]
+        local dir = ImVec2(n1[2], -n1[1])
         if bit.band(flags, ImDrawFlags.CapSquare) ~= 0 then
-            p1_x = p1_x - dir_x * half_thickness
-            p1_y = p1_y - dir_y * half_thickness
+            p1 = p1 - dir * half_thickness
         end
 
         if not use_aa_ends then
             base_idx = self._VtxCurrentIdx
-            IM_APPEND_VTX_S(self, p1_x - n1[1] * thickness0, p1_y - n1[2] * thickness0, uv0_x, uv0_y, col)
-            IM_APPEND_VTX_S(self, p1_x + n1[1] * thickness1, p1_y + n1[2] * thickness1, uv1_x, uv1_y, col)
+            IM_APPEND_VTX(self, p1[1] - n1[1] * thickness0, p1[2] - n1[2] * thickness0, uv0, col)
+            IM_APPEND_VTX(self, p1[1] + n1[1] * thickness1, p1[2] + n1[2] * thickness1, uv1, col)
         else
-            local pa_x, pa_y = p1_x - dir_x * half_aa, p1_y - dir_y * half_aa
-            local pb_x, pb_y = p1_x + dir_x * half_aa, p1_y + dir_y * half_aa
+            local pa = p1 - dir * half_aa
+            local pb = p1 + dir * half_aa
 
             base_idx = self._VtxCurrentIdx
-            IM_APPEND_VTX_S(self, pa_x - n1[1] * thickness0, pa_y - n1[2] * thickness0, uv0_x, uv0_y, col_trans)
-            IM_APPEND_VTX_S(self, pa_x + n1[1] * thickness1, pa_y + n1[2] * thickness1, uv1_x, uv1_y, col_trans)
+            IM_APPEND_VTX(self, pa[1] - n1[1] * thickness0, pa[2] - n1[2] * thickness0, uv0, col_trans)
+            IM_APPEND_VTX(self, pa[1] + n1[1] * thickness1, pa[2] + n1[2] * thickness1, uv1, col_trans)
 
             local next_base_idx = self._VtxCurrentIdx
-            IM_APPEND_VTX_S(self, pb_x - n1[1] * thickness0, pb_y - n1[2] * thickness0, uv0_x, uv0_y, col)
-            IM_APPEND_VTX_S(self, pb_x + n1[1] * thickness1, pb_y + n1[2] * thickness1, uv1_x, uv1_y, col)
+            IM_APPEND_VTX(self, pb[1] - n1[1] * thickness0, pb[2] - n1[2] * thickness0, uv0, col)
+            IM_APPEND_VTX(self, pb[1] + n1[1] * thickness1, pb[2] + n1[2] * thickness1, uv1, col)
 
             IM_APPEND_TRI(self, base_idx + 0, base_idx + 2, base_idx + 3)
             IM_APPEND_TRI(self, base_idx + 0, base_idx + 3, base_idx + 1)
@@ -4682,8 +4671,8 @@ function IM_DRAW_LIST:_AddPolyline(points, points_count, col, thickness, flags, 
         len_sqr1 = normals[sqr_lengths_start + points_count - 1][1]
 
         base_idx = self._VtxCurrentIdx
-        IM_APPEND_VTX_S(self, 0, 0, uv0_x, uv0_y, col)
-        IM_APPEND_VTX_S(self, 0, 0, uv1_x, uv1_y, col)
+        IM_APPEND_VTX(self, 0, 0, uv0, col)
+        IM_APPEND_VTX(self, 0, 0, uv1, col)
     end
 
     if miters_only then
@@ -4699,8 +4688,8 @@ function IM_DRAW_LIST:_AddPolyline(points, points_count, col, thickness, flags, 
             local miter_offset_y = (n0[2] + n1[2]) * miter_scale_factor
 
             local next_base_idx = self._VtxCurrentIdx
-            IM_APPEND_VTX_S(self, p1[1] - miter_offset_x * thickness0, p1[2] - miter_offset_y * thickness0, uv0_x, uv0_y, col)
-            IM_APPEND_VTX_S(self, p1[1] + miter_offset_x * thickness1, p1[2] + miter_offset_y * thickness1, uv1_x, uv1_y, col)
+            IM_APPEND_VTX(self, p1[1] - miter_offset_x * thickness0, p1[2] - miter_offset_y * thickness0, uv0, col)
+            IM_APPEND_VTX(self, p1[1] + miter_offset_x * thickness1, p1[2] + miter_offset_y * thickness1, uv1, col)
 
             IM_APPEND_TRI(self, base_idx + 0, base_idx + 2, base_idx + 3)
             IM_APPEND_TRI(self, base_idx + 0, base_idx + 3, base_idx + 1)
@@ -4740,11 +4729,11 @@ function IM_DRAW_LIST:_AddPolyline(points, points_count, col, thickness, flags, 
                 local sd_y = -bn_x * side_offset
 
                 if sin_theta < 0.0 then
-                    IM_APPEND_VTX_S(self, p1[1] - (bn_x + sd_x) * thickness0, p1[2] - (bn_y + sd_y) * thickness0, uv0_x, uv0_y, col)
-                    IM_APPEND_VTX_S(self, p1[1], p1[2], uv2_x, uv2_y, col)
+                    IM_APPEND_VTX(self, p1[1] - (bn_x + sd_x) * thickness0, p1[2] - (bn_y + sd_y) * thickness0, uv0, col)
+                    IM_APPEND_VTX(self, p1[1], p1[2], uv2, col)
                     local next_base_idx = self._VtxCurrentIdx
-                    IM_APPEND_VTX_S(self, p1[1] - (bn_x - sd_x) * thickness0, p1[2] - (bn_y - sd_y) * thickness0, uv0_x, uv0_y, col)
-                    IM_APPEND_VTX_S(self, p1[1] + miter_offset_x * thickness1, p1[2] + miter_offset_y * thickness1, uv1_x, uv1_y, col)
+                    IM_APPEND_VTX(self, p1[1] - (bn_x - sd_x) * thickness0, p1[2] - (bn_y - sd_y) * thickness0, uv0, col)
+                    IM_APPEND_VTX(self, p1[1] + miter_offset_x * thickness1, p1[2] + miter_offset_y * thickness1, uv1, col)
 
                     IM_APPEND_TRI(self, base_idx + 0, base_idx + 2, base_idx + 5)
                     IM_APPEND_TRI(self, base_idx + 0, base_idx + 5, base_idx + 1)
@@ -4753,11 +4742,11 @@ function IM_DRAW_LIST:_AddPolyline(points, points_count, col, thickness, flags, 
                     IM_APPEND_TRI(self, base_idx + 3, base_idx + 4, base_idx + 5)
                     base_idx = next_base_idx
                 else
-                    IM_APPEND_VTX_S(self, p1[1] + (bn_x + sd_x) * thickness1, p1[2] + (bn_y + sd_y) * thickness1, uv1_x, uv1_y, col)
-                    IM_APPEND_VTX_S(self, p1[1], p1[2], uv2_x, uv2_y, col)
+                    IM_APPEND_VTX(self, p1[1] + (bn_x + sd_x) * thickness1, p1[2] + (bn_y + sd_y) * thickness1, uv1, col)
+                    IM_APPEND_VTX(self, p1[1], p1[2], uv2, col)
                     local next_base_idx = self._VtxCurrentIdx
-                    IM_APPEND_VTX_S(self, p1[1] - miter_offset_x * thickness0, p1[2] - miter_offset_y * thickness0, uv0_x, uv0_y, col)
-                    IM_APPEND_VTX_S(self, p1[1] + (bn_x - sd_x) * thickness1, p1[2] + (bn_y - sd_y) * thickness1, uv1_x, uv1_y, col)
+                    IM_APPEND_VTX(self, p1[1] - miter_offset_x * thickness0, p1[2] - miter_offset_y * thickness0, uv0, col)
+                    IM_APPEND_VTX(self, p1[1] + (bn_x - sd_x) * thickness1, p1[2] + (bn_y - sd_y) * thickness1, uv1, col)
 
                     IM_APPEND_TRI(self, base_idx + 0, base_idx + 4, base_idx + 2)
                     IM_APPEND_TRI(self, base_idx + 0, base_idx + 2, base_idx + 1)
@@ -4768,8 +4757,8 @@ function IM_DRAW_LIST:_AddPolyline(points, points_count, col, thickness, flags, 
                 end
             else
                 local next_base_idx = self._VtxCurrentIdx
-                IM_APPEND_VTX_S(self, p1[1] - miter_offset_x * thickness0, p1[2] - miter_offset_y * thickness0, uv0_x, uv0_y, col)
-                IM_APPEND_VTX_S(self, p1[1] + miter_offset_x * thickness1, p1[2] + miter_offset_y * thickness1, uv1_x, uv1_y, col)
+                IM_APPEND_VTX(self, p1[1] - miter_offset_x * thickness0, p1[2] - miter_offset_y * thickness0, uv0, col)
+                IM_APPEND_VTX(self, p1[1] + miter_offset_x * thickness1, p1[2] + miter_offset_y * thickness1, uv1, col)
 
                 IM_APPEND_TRI(self, base_idx + 0, base_idx + 2, base_idx + 3)
                 IM_APPEND_TRI(self, base_idx + 0, base_idx + 3, base_idx + 1)
@@ -4784,28 +4773,26 @@ function IM_DRAW_LIST:_AddPolyline(points, points_count, col, thickness, flags, 
         p1 = points[points_count]
         n1 = normals[points_count]
 
-        local p1_x, p1_y = p1[1], p1[2]
-        local dir_x, dir_y = n1[2], -n1[1]
+        local dir = ImVec2(n1[2], -n1[1])
         if bit.band(flags, ImDrawFlags.CapSquare) ~= 0 then
-            p1_x = p1_x + dir_x * half_thickness
-            p1_y = p1_y + dir_y * half_thickness
+            p1 = p1 + dir * half_thickness
         end
 
         if not use_aa_ends then
-            IM_APPEND_VTX_S(self, p1_x - n1[1] * thickness0, p1_y - n1[2] * thickness0, uv0_x, uv0_y, col)
-            IM_APPEND_VTX_S(self, p1_x + n1[1] * thickness1, p1_y + n1[2] * thickness1, uv1_x, uv1_y, col)
+            IM_APPEND_VTX(self, p1[1] - n1[1] * thickness0, p1[2] - n1[2] * thickness0, uv0, col)
+            IM_APPEND_VTX(self, p1[1] + n1[1] * thickness1, p1[2] + n1[2] * thickness1, uv1, col)
 
             IM_APPEND_TRI(self, base_idx + 0, base_idx + 2, base_idx + 3)
             IM_APPEND_TRI(self, base_idx + 0, base_idx + 3, base_idx + 1)
         else
-            local pa_x, pa_y = p1_x - dir_x * half_aa, p1_y - dir_y * half_aa
-            local pb_x, pb_y = p1_x + dir_x * half_aa, p1_y + dir_y * half_aa
+            local pa = p1 - dir * half_aa
+            local pb = p1 + dir * half_aa
 
             local next_base_idx = self._VtxCurrentIdx
-            IM_APPEND_VTX_S(self, pa_x - n1[1] * thickness0, pa_y - n1[2] * thickness0, uv0_x, uv0_y, col)
-            IM_APPEND_VTX_S(self, pa_x + n1[1] * thickness1, pa_y + n1[2] * thickness1, uv1_x, uv1_y, col)
-            IM_APPEND_VTX_S(self, pb_x - n1[1] * thickness0, pb_y - n1[2] * thickness0, uv0_x, uv0_y, col_trans)
-            IM_APPEND_VTX_S(self, pb_x + n1[1] * thickness1, pb_y + n1[2] * thickness1, uv1_x, uv1_y, col_trans)
+            IM_APPEND_VTX(self, pa[1] - n1[1] * thickness0, pa[2] - n1[2] * thickness0, uv0, col)
+            IM_APPEND_VTX(self, pa[1] + n1[1] * thickness1, pa[2] + n1[2] * thickness1, uv1, col)
+            IM_APPEND_VTX(self, pb[1] - n1[1] * thickness0, pb[2] - n1[2] * thickness0, uv0, col_trans)
+            IM_APPEND_VTX(self, pb[1] + n1[1] * thickness1, pb[2] + n1[2] * thickness1, uv1, col_trans)
 
             IM_APPEND_TRI(self, base_idx + 0, base_idx + 2, base_idx + 3)
             IM_APPEND_TRI(self, base_idx + 0, base_idx + 3, base_idx + 1)
@@ -5129,8 +5116,7 @@ function IM_DRAW_LIST:_AddRectTinyRounding(p_min, p_max, col, rounding, thicknes
     end
 
     flags = bit.bor(flags, self.Flags)
-    local outer_uv_x, outer_uv_y,
-        inner_uv_x, inner_uv_y, fringe = self:_SelectLineTexture(screen_thickness, flags)
+    local outer_uv, inner_uv, fringe = self:_SelectLineTexture(screen_thickness, flags)
 
     local auto_seg_count = self:_CalcCircleAutoSegmentCount(rounding)
     local arc_step, arc_step_count = CalcCornerArcStepAndCount(auto_seg_count)
@@ -5158,12 +5144,12 @@ function IM_DRAW_LIST:_AddRectTinyRounding(p_min, p_max, col, rounding, thicknes
     local stem_offset = ImMin(rounding, thickness)
 
     local ratio = stem_offset / thickness
-    local stem_uv_x, stem_uv_y = outer_uv_x + (inner_uv_x - outer_uv_x) * ratio, outer_uv_y
+    local stem_uv = ImVec2(outer_uv.x + (inner_uv.x - outer_uv.x) * ratio, outer_uv.y)
 
     local base_idx = self._VtxCurrentIdx
-    IM_APPEND_VTX_S(self, 0, 0, inner_uv_x, inner_uv_y, col)
-    IM_APPEND_VTX_S(self, 0, 0, stem_uv_x, stem_uv_y, col)
-    IM_APPEND_VTX_S(self, 0, 0, outer_uv_x, outer_uv_y, col)
+    IM_APPEND_VTX(self, 0, 0, inner_uv, col)
+    IM_APPEND_VTX(self, 0, 0, stem_uv, col)
+    IM_APPEND_VTX(self, 0, 0, outer_uv, col)
 
     for corner = 1, 4 do
         local outer_x = corner_pos[corner].x
@@ -5181,17 +5167,17 @@ function IM_DRAW_LIST:_AddRectTinyRounding(p_min, p_max, col, rounding, thicknes
             local a = math.floor(IM_DRAWLIST_ARCFAST_TABLE_SIZE / 4) * (corner - 1)
             for _ = 1, arc_point_count do
                 local dir = self._Data.ArcFastVtx[a + 1]
-                IM_APPEND_VTX_S(self, center_x - dir.x * rounding, center_y - dir.y * rounding, outer_uv_x, outer_uv_y, col)
+                IM_APPEND_VTX(self, center_x - dir.x * rounding, center_y - dir.y * rounding, outer_uv, col)
                 a = (a + arc_step) % IM_DRAWLIST_ARCFAST_TABLE_SIZE
             end
         else
-            IM_APPEND_VTX_S(self, outer_x, outer_y, outer_uv_x, outer_uv_y, col)
+            IM_APPEND_VTX(self, outer_x, outer_y, outer_uv, col)
         end
 
         local stem_idx = self._VtxCurrentIdx
-        IM_APPEND_VTX_S(self, stem_x, stem_y, stem_uv_x, stem_uv_y, col)
+        IM_APPEND_VTX(self, stem_x, stem_y, stem_uv, col)
         local inner_idx = self._VtxCurrentIdx
-        IM_APPEND_VTX_S(self, inner_x, inner_y, inner_uv_x, inner_uv_y, col)
+        IM_APPEND_VTX(self, inner_x, inner_y, inner_uv, col)
 
         if is_rounded then
             for i = 0, arc_point_count - 2 do
@@ -5372,8 +5358,7 @@ function IM_DRAW_LIST:_AddLine(p1, p2, col, thickness, flags)
     end
 
     flags = bit.bor(flags, self.Flags)
-    local uv0_x, uv0_y,
-        uv1_x, uv1_y, fringe = self:_SelectLineTexture(screen_thickness, flags)
+    local uv0, uv1, fringe = self:_SelectLineTexture(screen_thickness, flags)
 
     local dir_x = p2.x - p1.x
     local dir_y = p2.y - p1.y
@@ -5402,7 +5387,7 @@ function IM_DRAW_LIST:_AddLine(p1, p2, col, thickness, flags)
     local thickness1 = (thickness + fringe) - thickness0
 
     local ratio = thickness0 / (thickness0 + thickness1)
-    local uv2_x, uv2_y = uv0_x + (uv1_x - uv0_x) * ratio, uv0_y
+    local uv2 = ImVec2(uv0.x + (uv1.x - uv0.x) * ratio, uv0.y)
 
     local half_aa = self._FringeScale * 0.5
     local half_thickness = thickness * 0.5
@@ -5430,10 +5415,10 @@ function IM_DRAW_LIST:_AddLine(p1, p2, col, thickness, flags)
 
     if not use_aa_ends then
         base_idx = self._VtxCurrentIdx
-        IM_APPEND_VTX_S(self, p1_x - norm_x * thickness0, p1_y - norm_y * thickness0, uv0_x, uv0_y, col)
-        IM_APPEND_VTX_S(self, p1_x + norm_x * thickness1, p1_y + norm_y * thickness1, uv1_x, uv1_y, col)
-        IM_APPEND_VTX_S(self, p2_x - norm_x * thickness0, p2_y - norm_y * thickness0, uv0_x, uv0_y, col)
-        IM_APPEND_VTX_S(self, p2_x + norm_x * thickness1, p2_y + norm_y * thickness1, uv1_x, uv1_y, col)
+        IM_APPEND_VTX(self, p1_x - norm_x * thickness0, p1_y - norm_y * thickness0, uv0, col)
+        IM_APPEND_VTX(self, p1_x + norm_x * thickness1, p1_y + norm_y * thickness1, uv1, col)
+        IM_APPEND_VTX(self, p2_x - norm_x * thickness0, p2_y - norm_y * thickness0, uv0, col)
+        IM_APPEND_VTX(self, p2_x + norm_x * thickness1, p2_y + norm_y * thickness1, uv1, col)
 
         IM_APPEND_TRI(self, base_idx + 0, base_idx + 2, base_idx + 3)
         IM_APPEND_TRI(self, base_idx + 0, base_idx + 3, base_idx + 1)
@@ -5444,12 +5429,12 @@ function IM_DRAW_LIST:_AddLine(p1, p2, col, thickness, flags)
         local pb_y = p1_y + dir_y * half_aa
 
         base_idx = self._VtxCurrentIdx
-        IM_APPEND_VTX_S(self, pa_x - norm_x * thickness0, pa_y - norm_y * thickness0, uv0_x, uv0_y, col_trans)
-        IM_APPEND_VTX_S(self, pa_x + norm_x * thickness1, pa_y + norm_y * thickness1, uv1_x, uv1_y, col_trans)
+        IM_APPEND_VTX(self, pa_x - norm_x * thickness0, pa_y - norm_y * thickness0, uv0, col_trans)
+        IM_APPEND_VTX(self, pa_x + norm_x * thickness1, pa_y + norm_y * thickness1, uv1, col_trans)
 
         local next_base_idx = self._VtxCurrentIdx
-        IM_APPEND_VTX_S(self, pb_x - norm_x * thickness0, pb_y - norm_y * thickness0, uv0_x, uv0_y, col)
-        IM_APPEND_VTX_S(self, pb_x + norm_x * thickness1, pb_y + norm_y * thickness1, uv1_x, uv1_y, col)
+        IM_APPEND_VTX(self, pb_x - norm_x * thickness0, pb_y - norm_y * thickness0, uv0, col)
+        IM_APPEND_VTX(self, pb_x + norm_x * thickness1, pb_y + norm_y * thickness1, uv1, col)
 
         IM_APPEND_TRI(self, base_idx + 0, base_idx + 2, base_idx + 3)
         IM_APPEND_TRI(self, base_idx + 0, base_idx + 3, base_idx + 1)
@@ -5461,10 +5446,10 @@ function IM_DRAW_LIST:_AddLine(p1, p2, col, thickness, flags)
         pb_y = p2_y + dir_y * half_aa
 
         next_base_idx = self._VtxCurrentIdx
-        IM_APPEND_VTX_S(self, pa_x - norm_x * thickness0, pa_y - norm_y * thickness0, uv0_x, uv0_y, col)
-        IM_APPEND_VTX_S(self, pa_x + norm_x * thickness1, pa_y + norm_y * thickness1, uv1_x, uv1_y, col)
-        IM_APPEND_VTX_S(self, pb_x - norm_x * thickness0, pb_y - norm_y * thickness0, uv0_x, uv0_y, col_trans)
-        IM_APPEND_VTX_S(self, pb_x + norm_x * thickness1, pb_y + norm_y * thickness1, uv1_x, uv1_y, col_trans)
+        IM_APPEND_VTX(self, pa_x - norm_x * thickness0, pa_y - norm_y * thickness0, uv0, col)
+        IM_APPEND_VTX(self, pa_x + norm_x * thickness1, pa_y + norm_y * thickness1, uv1, col)
+        IM_APPEND_VTX(self, pb_x - norm_x * thickness0, pb_y - norm_y * thickness0, uv0, col_trans)
+        IM_APPEND_VTX(self, pb_x + norm_x * thickness1, pb_y + norm_y * thickness1, uv1, col_trans)
 
         IM_APPEND_TRI(self, base_idx + 0, base_idx + 2, base_idx + 3)
         IM_APPEND_TRI(self, base_idx + 0, base_idx + 3, base_idx + 1)
