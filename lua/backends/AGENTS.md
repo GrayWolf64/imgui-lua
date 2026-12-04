@@ -47,6 +47,9 @@ Do not add backend triangle-filtering heuristics. Measured pathological gains di
 
 Prefer [GTerm](https://github.com/Earu/GTerm) for console commands, Lua execution, and captured results instead of typing Lua through desktop automation.
 
+- GTerm should always be opened in a separate terminal window.
+- Before every action that depends on game FPS, should make sure game window is focused.
+
 ## Validation
 
 - Test empty, small, and oversized command lists.
