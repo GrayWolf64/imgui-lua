@@ -12,6 +12,8 @@ IMGUI_DISABLE_DEBUG_TOOLS = false -- Disable metrics/debugger and other debug to
 --- @type ImGuiContext?
 local GImGui = nil
 
+local _E = {}
+
 ImGui = {}
 
 ImStd = {} -- Contains functions that originally don't belong to cpp namespaces
@@ -365,7 +367,14 @@ function ImHashData(data, size, seed)
     return hash
 end
 
--- Use FNV1a, as one ImGui FIXME suggested
+_E.ImHashStr = {
+    cache = { }, cache_size = 0,
+    CACHE_MAX_ENTRIES = 4096,
+    CACHE_MAX_STR_LEN = 256
+}
+
+-- Use FNV1a, as one ImGui FIXME suggested.
+-- NOTE: _CACHED_ because this is rather low-level and is called very frequently
 --- @param str  string
 --- @param size int?
 --- @param seed int?
@@ -376,6 +385,16 @@ function ImHashStr(str, size, seed)
 
     if str == "" or size == 0 then
         return seed -- need to match cpp code edge case behavior while using FNV ourselves
+    end
+
+    local env = _E.ImHashStr
+    local use_cache = size == #str and size <= env.CACHE_MAX_STR_LEN
+    if use_cache then
+        local cache = env.cache[seed]
+        local cached_hash = cache and cache[str]
+        if cached_hash ~= nil then
+            return cached_hash
+        end
     end
 
     local FNV_OFFSET_BASIS = 0x811C9DC5
@@ -400,6 +419,16 @@ function ImHashStr(str, size, seed)
         i = i + 1
     end
 
+    if use_cache then
+        if env.cache_size >= env.CACHE_MAX_ENTRIES then
+            env.cache = {}
+            env.cache_size = 0
+        end
+        local cache = env.cache[seed] or {}
+        env.cache[seed] = cache
+        cache[str] = hash
+        env.cache_size = env.cache_size + 1
+    end
     return hash
 end
 
