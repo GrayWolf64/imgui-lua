@@ -365,19 +365,20 @@ function ImHashData(data, size, seed)
     return hash
 end
 
--- Use FNV1a, as one ImGui FIXME suggested
+do
+
+local Cache = {
+    Data = {}, Size = 0, -- Hash cache storage
+    MAX_ENTRIES = 4096,  -- Maximum amount of cache entries allowed
+    MAX_STR_LEN = 256    -- Maximum length of string input to cache for
+}
+
+-- Use FNV1a, as one ImGui FIXME suggested.
 --- @param str  string
---- @param size int?
---- @param seed int?
+--- @param size int
+--- @param seed int
 --- @return int
-function ImHashStr(str, size, seed)
-    if size == nil then size = #str end
-    if seed == nil then seed = 0    end
-
-    if str == "" or size == 0 then
-        return seed -- need to match cpp code edge case behavior while using FNV ourselves
-    end
-
+local function _ImHashStr(str, size, seed)
     local FNV_OFFSET_BASIS = 0x811C9DC5
     local FNV_PRIME = 0x01000193
 
@@ -399,8 +400,43 @@ function ImHashStr(str, size, seed)
 
         i = i + 1
     end
-
     return hash
+end
+
+-- NOTE: _CACHED_ because this is pretty low-level and can be called very frequently.
+-- Pathological string-key patterns may make cache lookups slower than hashing?
+--- @param str  string
+--- @param size int?
+--- @param seed int?
+--- @return int
+function ImHashStr(str, size, seed)
+    if size == nil then size = #str end
+    if seed == nil then seed = 0    end
+
+    if str == "" or size == 0 then
+        return seed -- need to match cpp code edge case behavior while using FNV ourselves
+    end
+
+    local use_cache = size == #str and size <= Cache.MAX_STR_LEN
+    if use_cache then
+        local entries = Cache.Data[seed]
+        local cached_hash = entries and entries[str]
+        if cached_hash ~= nil then
+            return cached_hash
+        end
+    end
+
+    local hash = _ImHashStr(str, size, seed)
+
+    if use_cache and Cache.Size < Cache.MAX_ENTRIES then
+        local entries = Cache.Data[seed] or {}
+        Cache.Data[seed] = entries
+        entries[str] = hash
+        Cache.Size = Cache.Size + 1
+    end
+    return hash
+end
+
 end
 
 do --[[CharFromUtf8]]
