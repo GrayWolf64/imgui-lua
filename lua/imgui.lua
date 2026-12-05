@@ -3669,9 +3669,7 @@ function ImGui.UpdateInputEvents(trickle_fast_inputs)
     if event_n == g.InputEventsQueue.Size + 1 then
         g.InputEventsQueue:resize(0)
     else
-        for i = 1, event_n - 1 do
-            g.InputEventsQueue:erase(1)
-        end
+        g.InputEventsQueue:erase(1, event_n)
     end
 
     if g.IO.AppFocusLost then
