@@ -12,8 +12,6 @@ IMGUI_DISABLE_DEBUG_TOOLS = false -- Disable metrics/debugger and other debug to
 --- @type ImGuiContext?
 local GImGui = nil
 
-local _E = {}
-
 ImGui = {}
 
 ImStd = {} -- Contains functions that originally don't belong to cpp namespaces
@@ -367,10 +365,12 @@ function ImHashData(data, size, seed)
     return hash
 end
 
-_E.ImHashStr = {
-    cache = { }, cache_size = 0,
-    CACHE_MAX_ENTRIES = 4096,
-    CACHE_MAX_STR_LEN = 256
+do
+
+local Cache = {
+    data = { }, size = 0,
+    MAX_ENTRIES = 4096,
+    MAX_STR_LEN = 256
 }
 
 -- Use FNV1a, as one ImGui FIXME suggested.
@@ -387,11 +387,10 @@ function ImHashStr(str, size, seed)
         return seed -- need to match cpp code edge case behavior while using FNV ourselves
     end
 
-    local env = _E.ImHashStr
-    local use_cache = size == #str and size <= env.CACHE_MAX_STR_LEN
+    local use_cache = size == #str and size <= Cache.MAX_STR_LEN
     if use_cache then
-        local cache = env.cache[seed]
-        local cached_hash = cache and cache[str]
+        local data = Cache.data[seed]
+        local cached_hash = data and data[str]
         if cached_hash ~= nil then
             return cached_hash
         end
@@ -420,27 +419,27 @@ function ImHashStr(str, size, seed)
     end
 
     if use_cache then
-        if env.cache_size >= env.CACHE_MAX_ENTRIES then
-            env.cache = {}
-            env.cache_size = 0
+        if Cache.size >= Cache.MAX_ENTRIES then
+            Cache.data = {}
+            Cache.size = 0
         end
-        local cache = env.cache[seed] or {}
-        env.cache[seed] = cache
-        cache[str] = hash
-        env.cache_size = env.cache_size + 1
+        local data = Cache.data[seed] or {}
+        Cache.data[seed] = data
+        data[str] = hash
+        Cache.size = Cache.size + 1
     end
     return hash
 end
 
-do --[[CharFromUtf8]]
+end
+
+do
 
 local lengths = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 3, 3, 4, 0}
 local masks   = {0x00, 0x7f, 0x1f, 0x0f, 0x07}
 local mins    = {0x400000, 0, 0x80, 0x800, 0x10000}
 local shiftc  = {0, 18, 12, 6, 0}
 local shifte  = {0, 6, 4, 2, 0}
-
-local s = {0, 0, 0, 0}
 
 --- @param in_text     ImString
 --- @param pos         int
@@ -455,6 +454,7 @@ function ImStd.ImTextCharFromUtf8(in_text, pos, in_text_end)
         in_text_end = pos + wanted
     end
 
+    local s = {0, 0, 0, 0}
     s[1] = (pos     < in_text_end) and ImStrByte(in_text, pos)     or 0
     s[2] = (pos + 1 < in_text_end) and ImStrByte(in_text, pos + 1) or 0
     s[3] = (pos + 2 < in_text_end) and ImStrByte(in_text, pos + 2) or 0
@@ -653,10 +653,6 @@ end
 
 do
 
-local _byte = string.byte
-
-local CHAR_PERCENT = _byte'%'
-local CHAR_PLUS, CHAR_MINUS = _byte'+', _byte'-'
 local function isspace(c) return c == 32 or c == 9 end
 
 local function clamp_if_overflow(val, is_unsigned)
@@ -684,15 +680,16 @@ function ImStd.sscanf(buffer, buffer_begin, format, result, ...)
     local converter_count = select("#", ...)
 
     while f <= format_len do
-        if isspace(_byte(format, f, f)) then
+        local format_char = string.byte(format, f)
+        if isspace(format_char) then
             p = string.match(input, "^[ \t]*()", p)
             f = f + 1
 
             goto __CONTINUE__
         end
 
-        if _byte(format, f, f) ~= CHAR_PERCENT then
-            if buffer[p] == _byte(format, f, f) then
+        if format_char ~= string.byte("%") then
+            if buffer[p] == format_char then
                 p = p + 1
                 f = f + 1
             else
@@ -706,8 +703,8 @@ function ImStd.sscanf(buffer, buffer_begin, format, result, ...)
         f = f + 1
 
         -- %%
-        if _byte(format, f, f) == CHAR_PERCENT then
-            if buffer[p] == CHAR_PERCENT then
+        if string.byte(format, f) == string.byte("%") then
+            if buffer[p] == string.byte("%") then
                 p = p + 1
                 f = f + 1
             else
@@ -741,8 +738,8 @@ function ImStd.sscanf(buffer, buffer_begin, format, result, ...)
 
         local sign = 1
         if is_float or base == 10 then
-            if buffer[p] == CHAR_PLUS or buffer[p] == CHAR_MINUS then
-                sign = buffer[p] == CHAR_MINUS and -1 or 1
+            if buffer[p] == string.byte("+") or buffer[p] == string.byte("-") then
+                sign = buffer[p] == string.byte("-") and -1 or 1
                 p = p + 1
                 if not is_float then
                     width = width - 1
@@ -4462,7 +4459,7 @@ function ImGui.RenderNavCursor(bb, id, flags, rounding)
     end
 end
 
-do --[[ImGui.RenderMouseCursor]]
+do
 
 local offset = ImVec2()
 local size   = ImVec2()
@@ -8150,10 +8147,6 @@ function ImGui.GetStyle()
     return GImGui.Style
 end
 
-do
-
-local c = ImVec4()
-
 --- @param col         ImGuiCol|ImVec4|ImU32
 --- @param alpha_mul?  float
 --- @param col_is_u32? bool                  # must be truthy if `col` is `ImU32`
@@ -8164,6 +8157,7 @@ function ImGui.GetColorU32(col, alpha_mul, col_is_u32)
     local style = GImGui.Style
 
     if not col_is_u32 then
+        local c = ImVec4()
         --- @cast col ImVec4|ImGuiCol
         if type(col) == "number" then
             ImVec4_Copy(c, style.Colors[col])
@@ -8183,8 +8177,6 @@ function ImGui.GetColorU32(col, alpha_mul, col_is_u32)
         a = math.floor(a * alpha_mul) -- We don't need to clamp 0..255 because alpha is in 0..1 range.
         return bit.bor(bit.band(col, bit.bnot(IM_COL32_A_MASK)), bit.lshift(a, IM_COL32_A_SHIFT))
     end
-end
-
 end
 
 --- @param idx ImGuiCol
@@ -9596,11 +9588,6 @@ function ImGui.GetNavTweakPressedAmount(axis)
     return amount
 end
 
-do
-
-local nav_gamepad_keys_to_change_source = { ImGuiKey.GamepadFaceRight, ImGuiKey.GamepadFaceLeft, ImGuiKey.GamepadFaceUp, ImGuiKey.GamepadFaceDown, ImGuiKey.GamepadDpadRight, ImGuiKey.GamepadDpadLeft, ImGuiKey.GamepadDpadUp, ImGuiKey.GamepadDpadDown }
-local nav_keyboard_keys_to_change_source = { ImGuiKey.Space, ImGuiKey.Enter, ImGuiKey.Escape, ImGuiKey.RightArrow, ImGuiKey.LeftArrow, ImGuiKey.UpArrow, ImGuiKey.DownArrow }
-
 --- @param focus_change_dir int
 function ImGui.NavUpdateWindowingTarget(focus_change_dir)
     local g = GImGui
@@ -10088,6 +10075,11 @@ function ImGui.NavUpdateCreateTabbingRequest()
     ImGui.NavMoveRequestSubmit(ImGuiDir.None, clip_dir, move_flags, scroll_flags)
     g.NavTabbingCounter = -1
 end
+
+do
+
+local nav_gamepad_keys_to_change_source = { ImGuiKey.GamepadFaceRight, ImGuiKey.GamepadFaceLeft, ImGuiKey.GamepadFaceUp, ImGuiKey.GamepadFaceDown, ImGuiKey.GamepadDpadRight, ImGuiKey.GamepadDpadLeft, ImGuiKey.GamepadDpadUp, ImGuiKey.GamepadDpadDown }
+local nav_keyboard_keys_to_change_source = { ImGuiKey.Space, ImGuiKey.Enter, ImGuiKey.Escape, ImGuiKey.RightArrow, ImGuiKey.LeftArrow, ImGuiKey.UpArrow, ImGuiKey.DownArrow }
 
 function ImGui.NavUpdate()
     local g = GImGui

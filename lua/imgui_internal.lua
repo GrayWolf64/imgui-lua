@@ -712,7 +712,7 @@ end
 
 --- @param r ImRect
 function IM_RECT:Overlaps(r)
-    return self[1][1] <= r[2][1] and self[2][1] >= r[1][1] and self[1][2] <= r[2][2] and self[2][2] >= r[1][2]
+    return r[1][2] < self[2][2] and r[2][2] > self[1][2] and r[1][1] < self[2][1] and r[2][1] > self[1][1]
 end
 
 --- @nodiscard
@@ -829,29 +829,45 @@ end
 
 --- @alias ImBitArrayForNamedKeys ImBitArray
 
---- NOTE: This struct is expensive to create
 --- @class ImBitArray<BITCOUNT, OFFSET>
---- @field Data ImU32[]
+--- @field Data              ImU32[]
+--- @field private _BitCount int
+--- @field private _Offset   int
+local IM_BITARRAY = {}
+IM_BITARRAY.__index = IM_BITARRAY
+
+function IM_BITARRAY:ClearAllBits()
+    local data = self.Data
+    for i = 1, bitRShift(self._BitCount + 31, 5) do data[i] = 0 end
+end
+
+function IM_BITARRAY:SetAllBits()
+    local data = self.Data
+    for i = 1, bitRShift(self._BitCount + 31, 5) do data[i] = 0xFFFFFFFF end
+end
+
+--- @param n int # 1-based
+--- @return boolean
+function IM_BITARRAY:TestBit(n)
+    n = n + self._Offset
+    IM_ASSERT(n >= 1 and n <= self._BitCount)
+    return IM_BITARRAY_TESTBIT(self.Data, n)
+end
+
+--- @param n int # 1-based
+function IM_BITARRAY:SetBit(n)
+    n = n + self._Offset
+    IM_ASSERT(n >= 1 and n <= self._BitCount)
+    ImBitArraySetBit(self.Data, n)
+end
 
 --- @param BITCOUNT int
 --- @param OFFSET?  int
 --- @return ImBitArray
 function ImBitArray(BITCOUNT, OFFSET)
     if OFFSET == nil then OFFSET = 0 end
-
-    local this = { Data = {} }
-    local size = bitRShift(BITCOUNT + 31, 5)
-
-    this.ClearAllBits = function(self) local data = self.Data; for i = 1, size do data[i] = 0 end end
-    this.SetAllBits   = function(self) local data = self.Data; for i = 1, size do data[i] = 0xFFFFFFFF end end
-    --- @param n int # 1-based
-    --- @return boolean
-    this.TestBit = function(self, n) n = n + OFFSET; IM_ASSERT(n >= 1 and n <= BITCOUNT); return IM_BITARRAY_TESTBIT(self.Data, n); end
-    --- @param n int # 1-based
-    this.SetBit  = function(self, n) n = n + OFFSET; IM_ASSERT(n >= 1 and n <= BITCOUNT); ImBitArraySetBit(self.Data, n); end
-
+    local this = setmetatable({ Data = {}, _BitCount = BITCOUNT, _Offset = OFFSET }, IM_BITARRAY)
     this:ClearAllBits()
-
     return this
 end
 
