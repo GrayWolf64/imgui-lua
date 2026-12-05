@@ -45,7 +45,13 @@ Do not add backend triangle-filtering heuristics. Measured pathological gains di
 
 ### Automation
 
-Prefer [GTerm](https://github.com/Earu/GTerm) for console commands, Lua execution, and captured results instead of typing Lua through desktop automation.
+Prefer [GTerm](https://github.com/Earu/GTerm) in a separate terminal window over desktop automation for console commands, Lua execution, and captured results.
+
+- For FPS-dependent actions, focus the game and close menus/console.
+- Refresh GTerm status and verify client Lua execution, especially after map changes; cached status is insufficient.
+- Frame benchmarks: fresh map/realm per variant, independent frame timing, original callbacks. No live function swaps, timing wrappers, or global JIT flushes.
+- Balance trial order, keep all frames, and report trial variation. Keep batches/runtimes separate; standalone gains sometimes do not prove GMod frame-time gains.
+- Record source hashes, index state, and runtime settings; restore only experiment-owned changes on all exit paths and verify restoration.
 
 ## Validation
 

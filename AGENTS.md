@@ -29,6 +29,7 @@ Instructions in this file apply repository-wide. Read nested `AGENTS.md` files b
 ## Git and change discipline
 
 - Preserve unrelated user changes. Never reset, discard, or overwrite them.
+- Re-check branch, HEAD, worktree, and index before Git operations; the user may commit or amend between turns.
 - Stage only intended project files. Keep temporary benchmarks and generated profiler workloads unstaged.
 - Exact upstream enum renames should not retain compatibility aliases unless requested.
 - Do not activate upstream `#if 0` or disabled experiments.
@@ -37,12 +38,13 @@ Instructions in this file apply repository-wide. Read nested `AGENTS.md` files b
 ## Validation
 
 - Run `git diff --check` and inspect staged diff before reporting completion.
+- Report skipped or unavailable checks. Empty diagnostic output is not proof of success when a file exceeds tool limits or the language server did not run.
 - Garry's Mod behavior still needs runtime validation for rendering, input, callbacks, and engine API limits.
 - Use deterministic workloads and compare like-for-like profiles; profiling procedure is in `lua/AGENTS.md`.
 
 ## Profiling and experiments
 
-- Supported in-game profiling uses `gm_jit_profile` and `gmcl_lj_flamegraph`.
+- Supported native profiling modules are `gm_jit_profile` and `gmcl_lj_flamegraph`, but `lj_flamegraph_start` can sometimes freeze the game. Do not retry native profiling without renewed user approval; the cause can be confirmed (but not yet resolved).
 - IDA Pro 9.1 is available for headless native-code analysis at `~/.ida-pro-9.1/idat`. Use it to inspect Garry's Mod engine bindings when Lua-visible behavior cannot explain a limit; keep analysis scripts and generated reports outside repository, normally under `/tmp`.
 - Reverse engineering is for understanding exposed behavior and performance, not modifying game binaries or bypassing security controls.
 - Garry's Mod intentionally disables `jit.attach`, `jit.util`, `jit.dump`, and related introspection APIs. Do not binary-patch or bypass those controls.
