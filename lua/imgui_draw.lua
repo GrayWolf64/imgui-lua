@@ -3984,30 +3984,35 @@ local function ImTriangulatorNodeSpan()
     return setmetatable({ _Offset = 0, Size = 0 }, IM_TRIANGULATOR_NODE_SPAN)
 end
 
---- @param nodes table
+--- @param spans int[]
 --- @param node  int
-function IM_TRIANGULATOR_NODE_SPAN:push_back(nodes, node)
+function IM_TRIANGULATOR_NODE_SPAN:push_back(spans, node)
     self.Size = self.Size + 1
-    nodes[self._Offset - self.Size] = node
+    spans[self._Offset + self.Size] = node
 end
 
---- @param nodes table
+--- @param nodes ImTriangulatorNode[]
+--- @param spans int[]
 --- @param idx   int
-function IM_TRIANGULATOR_NODE_SPAN:find_erase_unsorted(nodes, idx)
+function IM_TRIANGULATOR_NODE_SPAN:find_erase_unsorted(nodes, spans, idx)
     for i = self.Size, 1, -1 do
-        local data_i = self._Offset - i
-        if nodes[nodes[data_i]].Index == idx then
-            nodes[data_i] = nodes[self._Offset - self.Size]
+        local data_i = self._Offset + i
+        if nodes[spans[data_i]].Index == idx then
+            spans[data_i] = spans[self._Offset + self.Size]
             self.Size = self.Size - 1
             return
         end
     end
 end
 
+--- @class (exact) ImTriangulatorScratch
+--- @field Nodes ImTriangulatorNode[]
+--- @field Spans int[]
+
 --- @class ImTriangulator
 --- @field _TrianglesLeft int
 --- @field _Head          int
---- @field _Data          table # LUA: positive node slots and negative span slots
+--- @field _Data          ImTriangulatorScratch
 --- @field _Ears          ImTriangulatorNodeSpan
 --- @field _Reflexes      ImTriangulatorNodeSpan
 local IM_TRIANGULATOR = {}
@@ -4032,7 +4037,7 @@ end
 
 --- @param points         ImVec2[]
 --- @param points_count   int
---- @param scratch_buffer table
+--- @param scratch_buffer ImTriangulatorScratch
 function IM_TRIANGULATOR:Init(points, points_count, scratch_buffer)
     IM_ASSERT(scratch_buffer ~= nil and points_count >= 3)
     self._TrianglesLeft = IM_TRIANGULATOR.EstimateTriangleCount(points_count)
@@ -4040,7 +4045,7 @@ function IM_TRIANGULATOR:Init(points, points_count, scratch_buffer)
     self._Data = scratch_buffer
     self._Ears._Offset = 0
     self._Ears.Size = 0
-    self._Reflexes._Offset = -points_count
+    self._Reflexes._Offset = points_count
     self._Reflexes.Size = 0
     self:BuildNodes(points, points_count)
     self:BuildReflexes()
@@ -4050,7 +4055,7 @@ end
 --- @param points       ImVec2[]
 --- @param points_count int
 function IM_TRIANGULATOR:BuildNodes(points, points_count)
-    local nodes = self._Data
+    local nodes = self._Data.Nodes
     for i = #nodes + 1, points_count do
         nodes[i] = ImTriangulatorNode()
     end
@@ -4067,26 +4072,26 @@ function IM_TRIANGULATOR:BuildNodes(points, points_count)
 end
 
 function IM_TRIANGULATOR:BuildReflexes()
-    local nodes = self._Data
+    local nodes = self._Data.Nodes
     local n1_idx = self._Head
     for _ = self._TrianglesLeft, 0, -1 do
         local n1 = nodes[n1_idx]
         if not ImTriangleIsClockwise(nodes[n1.Prev].Pos, n1.Pos, nodes[n1.Next].Pos) then
             n1.Type = ImTriangulatorNodeType.Reflex
-            self._Reflexes:push_back(nodes, n1_idx)
+            self._Reflexes:push_back(self._Data.Spans, n1_idx)
         end
         n1_idx = n1.Next
     end
 end
 
 function IM_TRIANGULATOR:BuildEars()
-    local nodes = self._Data
+    local nodes = self._Data.Nodes
     local n1_idx = self._Head
     for _ = self._TrianglesLeft, 0, -1 do
         local n1 = nodes[n1_idx]
         if n1.Type == ImTriangulatorNodeType.Convex and self:IsEar(nodes[n1.Prev].Index, n1.Index, nodes[n1.Next].Index, nodes[n1.Prev].Pos, n1.Pos, nodes[n1.Next].Pos) then
             n1.Type = ImTriangulatorNodeType.Ear
-            self._Ears:push_back(nodes, n1_idx)
+            self._Ears:push_back(self._Data.Spans, n1_idx)
         end
         n1_idx = n1.Next
     end
@@ -4094,7 +4099,8 @@ end
 
 --- @param out_triangle int[]
 function IM_TRIANGULATOR:GetNextTriangle(out_triangle)
-    local nodes = self._Data
+    local nodes = self._Data.Nodes
+    local spans = self._Data.Spans
     if self._Ears.Size == 0 then
         self:FlipNodeList()
 
@@ -4110,12 +4116,12 @@ function IM_TRIANGULATOR:GetNextTriangle(out_triangle)
 
         if self._Ears.Size == 0 then
             IM_ASSERT(self._TrianglesLeft > 0)
-            nodes[self._Ears._Offset - 1] = self._Head
+            spans[self._Ears._Offset + 1] = self._Head
             self._Ears.Size = 1
         end
     end
 
-    local ear_idx = nodes[self._Ears._Offset - self._Ears.Size]
+    local ear_idx = spans[self._Ears._Offset + self._Ears.Size]
     self._Ears.Size = self._Ears.Size - 1
     local ear = nodes[ear_idx]
     out_triangle[1] = nodes[ear.Prev].Index
@@ -4133,7 +4139,7 @@ function IM_TRIANGULATOR:GetNextTriangle(out_triangle)
 end
 
 function IM_TRIANGULATOR:FlipNodeList()
-    local nodes = self._Data
+    local nodes = self._Data.Nodes
     local prev = self._Head
     local temp = self._Head
     local current = nodes[self._Head].Next
@@ -4162,9 +4168,10 @@ end
 --- @return bool
 function IM_TRIANGULATOR:IsEar(i0, i1, i2, v0, v1, v2)
     local reflexes = self._Reflexes
-    local nodes = self._Data
+    local nodes = self._Data.Nodes
+    local spans = self._Data.Spans
     for i = 1, reflexes.Size do
-        local reflex = nodes[nodes[reflexes._Offset - i]]
+        local reflex = nodes[spans[reflexes._Offset + i]]
         if reflex.Index ~= i0 and reflex.Index ~= i1 and reflex.Index ~= i2 and ImStd.ImTriangleContainsPoint(v0, v1, v2, reflex.Pos) then
             return false
         end
@@ -4174,7 +4181,8 @@ end
 
 --- @param n1_idx int
 function IM_TRIANGULATOR:ReclassifyNode(n1_idx)
-    local nodes = self._Data
+    local nodes = self._Data.Nodes
+    local spans = self._Data.Spans
     local n1 = nodes[n1_idx]
     local n0 = nodes[n1.Prev]
     local n2 = nodes[n1.Next]
@@ -4191,14 +4199,14 @@ function IM_TRIANGULATOR:ReclassifyNode(n1_idx)
         return
     end
     if n1.Type == ImTriangulatorNodeType.Reflex then
-        self._Reflexes:find_erase_unsorted(nodes, n1.Index)
+        self._Reflexes:find_erase_unsorted(nodes, spans, n1.Index)
     elseif n1.Type == ImTriangulatorNodeType.Ear then
-        self._Ears:find_erase_unsorted(nodes, n1.Index)
+        self._Ears:find_erase_unsorted(nodes, spans, n1.Index)
     end
     if type == ImTriangulatorNodeType.Reflex then
-        self._Reflexes:push_back(nodes, n1_idx)
+        self._Reflexes:push_back(spans, n1_idx)
     elseif type == ImTriangulatorNodeType.Ear then
-        self._Ears:push_back(nodes, n1_idx)
+        self._Ears:push_back(spans, n1_idx)
     end
     n1.Type = type
 end
