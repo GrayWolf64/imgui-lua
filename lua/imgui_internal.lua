@@ -712,7 +712,7 @@ end
 
 --- @param r ImRect
 function IM_RECT:Overlaps(r)
-    return self[1][1] <= r[2][1] and self[2][1] >= r[1][1] and self[1][2] <= r[2][2] and self[2][2] >= r[1][2]
+    return r[1][2] < self[2][2] and r[2][2] > self[1][2] and r[1][1] < self[2][1] and r[2][1] > self[1][1]
 end
 
 --- @nodiscard
