@@ -55,9 +55,8 @@ Unsupported table demos remain explicit `-- TODO:` stubs rather than invented su
 - `ImVec2`/`ImVec4` storage is numeric-backed. Keep it that way; `{ x = ..., y = ... }` is slower in this workload.
 - Numeric `[1]`/`[2]` indexing is appropriate in measured low-level math and rendering loops. Keep `.x`/`.y` in high-level code when readability matters.
 - Direct `ImVector.Data` access is valid inside loops where buffers cannot reallocate during iteration.
-- Prefer direct destination mutation or scalar streaming over temporary arenas and vector objects.
-- `_ImVec2()` is one reusable temporary for proven synchronous value-copy operations. Never retain it and never use it twice in one argument list.
-- Generic `ImArena` use is secondary; do not introduce arenas when direct writes are simpler.
+- When justified by measurements and readability, prefer direct destination mutation or scalar streaming over temporary arenas and vector objects.
+- Before trying to eliminate `ImVec2` allocations, verify whether LuaJIT already sinks them in representative caller traces; constructor calls alone do not prove heap allocation. Generic arenas are the lowest-priority option. **Always seek user opinion before making related decisions.**
 - `bit.*` calls are LuaJIT-recognized builtins. Do not mechanically alias them project-wide; localize only in measured hot functions.
 - Hybrid helpers such as `ImMin`/`ImMax` support numbers and vectors. In numeric-only measured loops, direct `math.min`/`math.max`, function-local aliases, or explicit scalar branches may avoid type dispatch. Profile before broad replacement.
 - Preserve upstream tessellation and DrawList behavior. Avoid specialized widget-only renderers unless measured gain clearly justifies divergence.
