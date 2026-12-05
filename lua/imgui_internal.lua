@@ -807,51 +807,67 @@ function ImRect_CopyFromV4(dest, src)
 end
 
 --- @param _ARRAY ImU32[]
---- @param _N     int
+--- @param _N     int # 0-based
 function IM_BITARRAY_TESTBIT(_ARRAY, _N)
-    return bitAnd(_ARRAY[bitRShift(_N - 1, 5) + 1], bitLShift(1, bitAnd(_N - 1, 31))) ~= 0
+    return bitAnd(_ARRAY[bitRShift(_N, 5) + 1], bitLShift(1, bitAnd(_N, 31))) ~= 0
 end
 
 --- @param _ARRAY ImU32[]
---- @param _N     int
+--- @param _N     int # 0-based
 function IM_BITARRAY_CLEARBIT(_ARRAY, _N)
-    local idx = bitRShift(_N - 1, 5) + 1
-    _ARRAY[idx] = bitAnd(_ARRAY[idx], bitNot(bitLShift(1, bitAnd(_N - 1, 31))))
+    local idx = bitRShift(_N, 5) + 1
+    _ARRAY[idx] = bitAnd(_ARRAY[idx], bitNot(bitLShift(1, bitAnd(_N, 31))))
 end
 
 --- @param arr ImU32[]
---- @param n   int
+--- @param n   int # 0-based
 function ImBitArraySetBit(arr, n)
-    local mask = bitLShift(1, bitAnd(n - 1, 31))
-    local idx = bitRShift(n - 1, 5) + 1
+    local mask = bitLShift(1, bitAnd(n, 31))
+    local idx = bitRShift(n, 5) + 1
     arr[idx] = bitOr(arr[idx], mask)
 end
 
 --- @alias ImBitArrayForNamedKeys ImBitArray
 
---- NOTE: This struct is expensive to create
---- @class ImBitArray<BITCOUNT, OFFSET>
---- @field Data ImU32[]
+--- @class (exact) ImBitArray<BITCOUNT, OFFSET>
+--- @field Data              ImU32[]
+--- @field private _BitCount int
+--- @field private _Offset   int
+local IM_BITARRAY = {}
+IM_BITARRAY.__index = IM_BITARRAY
+
+function IM_BITARRAY:ClearAllBits()
+    local data = self.Data
+    for i = 1, bitRShift(self._BitCount + 31, 5) do data[i] = 0 end
+end
+
+function IM_BITARRAY:SetAllBits()
+    local data = self.Data
+    for i = 1, bitRShift(self._BitCount + 31, 5) do data[i] = 0xFFFFFFFF end
+end
+
+--- @param n int # 0-based
+--- @return boolean
+function IM_BITARRAY:TestBit(n)
+    n = n + self._Offset
+    IM_ASSERT(n >= 0 and n < self._BitCount)
+    return IM_BITARRAY_TESTBIT(self.Data, n)
+end
+
+--- @param n int # 0-based
+function IM_BITARRAY:SetBit(n)
+    n = n + self._Offset
+    IM_ASSERT(n >= 0 and n < self._BitCount)
+    ImBitArraySetBit(self.Data, n)
+end
 
 --- @param BITCOUNT int
 --- @param OFFSET?  int
 --- @return ImBitArray
 function ImBitArray(BITCOUNT, OFFSET)
     if OFFSET == nil then OFFSET = 0 end
-
-    local this = { Data = {} }
-    local size = bitRShift(BITCOUNT + 31, 5)
-
-    this.ClearAllBits = function(self) local data = self.Data; for i = 1, size do data[i] = 0 end end
-    this.SetAllBits   = function(self) local data = self.Data; for i = 1, size do data[i] = 0xFFFFFFFF end end
-    --- @param n int # 1-based
-    --- @return boolean
-    this.TestBit = function(self, n) n = n + OFFSET; IM_ASSERT(n >= 1 and n <= BITCOUNT); return IM_BITARRAY_TESTBIT(self.Data, n); end
-    --- @param n int # 1-based
-    this.SetBit  = function(self, n) n = n + OFFSET; IM_ASSERT(n >= 1 and n <= BITCOUNT); ImBitArraySetBit(self.Data, n); end
-
+    local this = setmetatable({ Data = {}, _BitCount = BITCOUNT, _Offset = OFFSET }, IM_BITARRAY)
     this:ClearAllBits()
-
     return this
 end
 

@@ -1062,7 +1062,7 @@ function ImGui.Initialize()
             or key == ImGuiKey.Tab or key == ImGuiKey.Space or key == ImGuiKey.Apostrophe or key == ImGuiKey.Comma or key == ImGuiKey.Minus or key == ImGuiKey.Period
             or key == ImGuiKey.Slash or key == ImGuiKey.Semicolon or key == ImGuiKey.Equal or key == ImGuiKey.LeftBracket or key == ImGuiKey.RightBracket or key == ImGuiKey.GraveAccent
             or key == ImGuiKey.KeypadDecimal or key == ImGuiKey.KeypadDivide or key == ImGuiKey.KeypadMultiply or key == ImGuiKey.KeypadSubtract or key == ImGuiKey.KeypadAdd or key == ImGuiKey.KeypadEqual then
-            g.KeysMayBeCharInput:SetBit(key + 1)
+            g.KeysMayBeCharInput:SetBit(key)
         end
     end
 
@@ -3345,7 +3345,7 @@ local function IsKeyChordPotentiallyCharInput(key_chord)
     if key == ImGuiKey.None then
         return false
     end
-    return g.KeysMayBeCharInput:TestBit(key + 1) -- TestBit requires 1-based index
+    return g.KeysMayBeCharInput:TestBit(key)
 end
 
 --- @param key_chord ImGuiKeyChord
@@ -3587,10 +3587,9 @@ function ImGui.UpdateInputEvents(trickle_fast_inputs)
             local key = e.Key.Key
             IM_ASSERT(key ~= ImGuiKey.None)
 
-            -- TODO: Also gets 0-based index here, consider making key_data storage 1-based
             local key_data, key_data_index = ImGui.GetKeyData(g, key)
 
-            if trickle_fast_inputs and key_data.Down ~= e.Key.Down and (key_changed_mask:TestBit(key_data_index + 1) or mouse_button_changed ~= 0) then
+            if trickle_fast_inputs and key_data.Down ~= e.Key.Down and (key_changed_mask:TestBit(key_data_index) or mouse_button_changed ~= 0) then
                 break
             end
 
@@ -3601,7 +3600,7 @@ function ImGui.UpdateInputEvents(trickle_fast_inputs)
 
             if key_data.Down ~= e.Key.Down then
                 key_changed = true
-                key_changed_mask:SetBit(key_data_index + 1)
+                key_changed_mask:SetBit(key_data_index)
                 if trickle_interleaved_nonchar_keys_and_text and not key_is_potentially_for_char_input then
                     key_changed_nonchar = true
                 end
