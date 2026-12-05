@@ -35,9 +35,8 @@ Unsupported table demos remain explicit `-- TODO:` stubs rather than invented su
 - `ImTextureRef` is a value type: equality compares `_TexData` and `_TexID`; assignments copy fields.
 - Non-owning registries use weak references. `ImDrawListSharedData.DrawLists` is a weak-key set.
 - Do not reinterpret typed `ImVector` storage as heterogeneous C++ scratch bytes.
-- Raw scratch reinterpretation normally uses one flat Lua-specific buffer mirroring upstream regions. Do not add scratch wrapper classes or cached stack objects.
-- Exception: triangulator scratch uses separate reusable `_TempBuffer.Nodes` and `_TempBuffer.Spans` tables. This keeps span writes from overwriting reusable nodes and avoids LuaJIT mixed sparse/dense NYI from negative span keys in the node array.
-- Triangulator pointers become node indices and spans use private offsets into the positive-indexed span table.
+- Raw scratch reinterpretation uses one flat Lua-specific buffer mirroring upstream regions. Do not add nested owner tables, scratch wrapper classes, or cached stack objects.
+- Triangulator pointers become node indices and spans use private offsets into flat scratch storage.
 - `ImDrawListSplitter._Channels` is untyped `ImVector()` storage. Lua swaps transfer ownership; do not preserve C++ alias-skipping logic that no longer applies.
 - `ImSmallStack_(CAPACITY)` captures capacity at construction; do not turn it into a mutable object field.
 

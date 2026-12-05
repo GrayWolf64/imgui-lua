@@ -926,7 +926,7 @@ end
 --- @field InitialDrawFlags           ImDrawFlags
 --- @field ClipRectFullscreen?        ImVec4
 --- @field TempBuffer                 ImVector<ImVec2>
---- @field _TempBuffer                ImTriangulatorScratch
+--- @field _TempBuffer                table                   # LUA: Flat triangulator storage; C++ reinterprets TempBuffer bytes
 --- @field DrawLists                  table<ImDrawList, true> # LUA: Weak-key non-owning registry
 --- @field Context?                   ImGuiContext
 --- @field ArcFastVtx                 table<ImVec2>           # 1-based table
@@ -954,7 +954,7 @@ function ImDrawListSharedData()
         InitialDrawFlags   = 0,
         ClipRectFullscreen = nil,
         TempBuffer         = ImVector(ImVec2),
-        _TempBuffer        = { Nodes = {}, Spans = {} },
+        _TempBuffer        = {},
         DrawLists          = setmetatable({}, { __mode = "k" }),
 
         ArcFastVtx          = {},
