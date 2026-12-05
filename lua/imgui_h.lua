@@ -461,8 +461,22 @@ function IM_VECTOR:clear() if self.Data then self.Size = 0; self.Capacity = 0; I
 function IM_VECTOR:clear_delete() for i = 1, self.Size do self.Data[i] = nil end self.Size = 0 end
 function IM_VECTOR:empty() return self.Size == 0 end
 function IM_VECTOR:back()   IM_ASSERT(self.Size > 0) return self.Data[self.Size] end
-function IM_VECTOR:erase(i)
+--- @overload fun(self: ImVector, i: int): bool
+--- @param i      int
+--- @param i_last int # Exclusive end index
+--- @return int # Start index of the erased range
+function IM_VECTOR:erase(i, i_last)
     IM_ASSERT(i >= 1 and i <= self.Size)
+    if i_last ~= nil then
+        IM_ASSERT(i_last >= i and i_last <= self.Size + 1)
+        local count = i_last - i
+        if count == 0 then return i end
+        ImStd.memmove(self.Data, i, self.Data, i_last, self.Size - i_last + 1)
+        -- clear old tail slots
+        for n = self.Size, self.Size - count + 1, -1 do self.Data[n] = self._Constructor() end
+        self.Size = self.Size - count
+        return i
+    end
     local removed = self.Data[i] ~= nil
     ImStd.memmove(self.Data, i, self.Data, i + 1, self.Size - i)
     self.Data[self.Size] = self._Constructor()
