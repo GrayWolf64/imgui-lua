@@ -24,26 +24,18 @@ local IM_DRAWLIST_CIRCLE_AUTO_SEGMENT_CALC
 local IM_FONTGLYPH_INDEX_UNUSED    = 0xFFFF
 local IM_FONTGLYPH_INDEX_NOT_FOUND = 0xFFFE
 
---- @param str string
---- @return table
---- @nodiscard
---- @package
-local function str_to_table(str)
-    local t = {} for i = 1, #str do t[i] = string.sub(str, i, i) end return t
-end
-
 --- @param buf  char[] # 1-based
 --- @param base int    # 1-based start index
---- @param u32  ImU32
-local function write_u32(buf, base, u32)
-    buf[base + 0] = bit.band(u32, 0xFF)
-    buf[base + 1] = bit.band(bit.rshift(u32, 8), 0xFF)
-    buf[base + 2] = bit.band(bit.rshift(u32, 16), 0xFF)
-    buf[base + 3] = bit.band(bit.rshift(u32, 24), 0xFF)
+--- @param val  ImU32
+local function IM_WRITE_U32(buf, base, val)
+    buf[base + 0] = bit.band(val, 0xFF)
+    buf[base + 1] = bit.band(bit.rshift(val, 8), 0xFF)
+    buf[base + 2] = bit.band(bit.rshift(val, 16), 0xFF)
+    buf[base + 3] = bit.band(bit.rshift(val, 24), 0xFF)
 end
 
 --- Original ImGui pixel art!
-local FONT_ATLAS_DEFAULT_TEX_DATA_PIXELS = str_to_table(
+local FONT_ATLAS_DEFAULT_TEX_DATA_PIXELS = ImStr2Buf(
     "..-         -XXXXXXX-    X    -           X           -XXXXXXX          -          XXXXXXX-     XX          - XX       XX " ..
     "..-         -X.....X-   X.X   -          X.X          -X.....X          -          X.....X-    X..X         -X..X     X..X" ..
     "---         -XXX.XXX-  X...X  -         X...X         -X....X           -           X....X-    X..X         -X...X   X...X" ..
@@ -70,7 +62,8 @@ local FONT_ATLAS_DEFAULT_TEX_DATA_PIXELS = str_to_table(
     "                    ----------------------------------- X...XXXXXXXXXXXXX...X -                                           " ..
     "                                                      -  X..X           X..X  -                                           " ..
     "                                                      -   X.X           X.X   -                                           " ..
-    "                                                      -    XX           XX    -                                           "
+    "                                                      -    XX           XX    -                                           ",
+    FONT_ATLAS_DEFAULT_TEX_DATA_W * FONT_ATLAS_DEFAULT_TEX_DATA_H + 1
 )
 
 local FONT_ATLAS_DEFAULT_TEX_CURSOR_DATA = {
@@ -627,7 +620,7 @@ function ImFontAtlasTextureBlockConvert(src_pixels, src_fmt, src_pitch, dst_pixe
                 local alpha = src_pixels[src_pixels_base + 0]
                 src_pixels_base = src_pixels_base + 1
 
-                write_u32(dst_pixels, dst_pixels_base, IM_COL32(255, 255, 255, alpha))
+                IM_WRITE_U32(dst_pixels, dst_pixels_base, IM_COL32(255, 255, 255, alpha))
                 dst_pixels_base = dst_pixels_base + 4
             end
 
@@ -682,7 +675,7 @@ function ImFontAtlasTextureBlockPostProcessMultiply(data, multiply_factor)
             for nx = data.Width, 1, -1 do
                 local a = ImMin(ImFloor(pixels[p + 3] * multiply_factor), 255)
 
-                write_u32(pixels, p, IM_COL32(pixels[p + 0], pixels[p + 1], pixels[p + 2], a))
+                IM_WRITE_U32(pixels, p, IM_COL32(pixels[p + 0], pixels[p + 1], pixels[p + 2], a))
 
                 p = p + 4
             end
@@ -1832,15 +1825,15 @@ function ImFontAtlasBuildUpdateTexDataLines(atlas)
             local write_ptr, write_ptr_base = tex:GetPixelsAt(r.x, r.y + y)
 
             for i = 0, pad_left - 1 do
-                write_u32(write_ptr, write_ptr_base + i * 4, IM_COL32(255, 255, 255, 0))
+                IM_WRITE_U32(write_ptr, write_ptr_base + i * 4, IM_COL32(255, 255, 255, 0))
             end
 
             for i = 0, line_width - 1 do
-                write_u32(write_ptr, write_ptr_base + (pad_left + i) * 4, IM_COL32_WHITE)
+                IM_WRITE_U32(write_ptr, write_ptr_base + (pad_left + i) * 4, IM_COL32_WHITE)
             end
 
             for i = 0, pad_right - 1 do
-                write_u32(write_ptr, write_ptr_base + (pad_left + line_width + i) * 4, IM_COL32(255, 255, 255, 0))
+                IM_WRITE_U32(write_ptr, write_ptr_base + (pad_left + line_width + i) * 4, IM_COL32(255, 255, 255, 0))
             end
         end
 
@@ -1889,22 +1882,22 @@ function ImFontAtlasBuildUpdateTexDataLines(atlas)
             local idx = 0
 
             for i = 0, IM_DRAWLIST_TEX_LINES_SAMPLE_COUNT - 1 do
-                write_u32(write_ptr, write_ptr_base + idx * 4, IM_COL32(255, 255, 255, ramp[i]))
+                IM_WRITE_U32(write_ptr, write_ptr_base + idx * 4, IM_COL32(255, 255, 255, ramp[i]))
                 idx = idx + 1
             end
 
             for _ = 0, line_width - 1 do
-                write_u32(write_ptr, write_ptr_base + idx * 4, IM_COL32_WHITE)
+                IM_WRITE_U32(write_ptr, write_ptr_base + idx * 4, IM_COL32_WHITE)
                 idx = idx + 1
             end
 
             for i = IM_DRAWLIST_TEX_LINES_SAMPLE_COUNT - 1, 0, -1 do
-                write_u32(write_ptr, write_ptr_base + idx * 4, IM_COL32(255, 255, 255, ramp[i]))
+                IM_WRITE_U32(write_ptr, write_ptr_base + idx * 4, IM_COL32(255, 255, 255, ramp[i]))
                 idx = idx + 1
             end
 
             while idx < r.w do
-                write_u32(write_ptr, write_ptr_base + idx * 4, IM_COL32(255, 255, 255, 0))
+                IM_WRITE_U32(write_ptr, write_ptr_base + idx * 4, IM_COL32(255, 255, 255, 0))
                 idx = idx + 1
             end
         end
@@ -1922,8 +1915,8 @@ end
 --- @param y              int
 --- @param w              int
 --- @param h              int
---- @param in_str         string[]
---- @param in_marker_char string
+--- @param in_str         char[]
+--- @param in_marker_char char
 function ImFontAtlasBuildRenderBitmapFromString(atlas, x, y, w, h, in_str, in_marker_char)
     local tex = atlas.TexData
     IM_ASSERT(x >= 0 and x + w <= tex.Width)
@@ -1945,7 +1938,7 @@ function ImFontAtlasBuildRenderBitmapFromString(atlas, x, y, w, h, in_str, in_ma
         local str_base = 1
         for off_y = 0, h - 1 do
             for off_x = 0, w - 1 do
-                write_u32(out_p, out_p_base + off_x * 4, (in_str[str_base + off_x] == in_marker_char) and IM_COL32_WHITE or IM_COL32_BLACK_TRANS)
+                IM_WRITE_U32(out_p, out_p_base + off_x * 4, (in_str[str_base + off_x] == in_marker_char) and IM_COL32_WHITE or IM_COL32_BLACK_TRANS)
             end
 
             out_p_base = out_p_base + tex.Width * 4
@@ -1966,12 +1959,12 @@ function ImFontAtlasBuildUpdateTexDataBasic(atlas)
         IM_ASSERT(builder.PackIdMouseCursors ~= ImFontAtlasRectId_Invalid)
 
         if bit.band(atlas.Flags, ImFontAtlasFlags.NoMouseCursors) ~= 0 then
-            ImFontAtlasBuildRenderBitmapFromString(atlas, r.x, r.y, 2, 2, {"X", "X", "X", "X"}, "X")
+            ImFontAtlasBuildRenderBitmapFromString(atlas, r.x, r.y, 2, 2, ImStr2Buf("XXXX", 5), string.byte("X"))
         else
             local x_for_white = r.x
             local x_for_black = r.x + FONT_ATLAS_DEFAULT_TEX_DATA_W + 1
-            ImFontAtlasBuildRenderBitmapFromString(atlas, x_for_white, r.y, FONT_ATLAS_DEFAULT_TEX_DATA_W, FONT_ATLAS_DEFAULT_TEX_DATA_H, FONT_ATLAS_DEFAULT_TEX_DATA_PIXELS, ".")
-            ImFontAtlasBuildRenderBitmapFromString(atlas, x_for_black, r.y, FONT_ATLAS_DEFAULT_TEX_DATA_W, FONT_ATLAS_DEFAULT_TEX_DATA_H, FONT_ATLAS_DEFAULT_TEX_DATA_PIXELS, "X")
+            ImFontAtlasBuildRenderBitmapFromString(atlas, x_for_white, r.y, FONT_ATLAS_DEFAULT_TEX_DATA_W, FONT_ATLAS_DEFAULT_TEX_DATA_H, FONT_ATLAS_DEFAULT_TEX_DATA_PIXELS, string.byte("."))
+            ImFontAtlasBuildRenderBitmapFromString(atlas, x_for_black, r.y, FONT_ATLAS_DEFAULT_TEX_DATA_W, FONT_ATLAS_DEFAULT_TEX_DATA_H, FONT_ATLAS_DEFAULT_TEX_DATA_PIXELS, string.byte("X"))
         end
     end
 
@@ -2115,7 +2108,7 @@ function ImFontAtlasBuildUpdateTexDataCorners(atlas)
                 local pitch = tex.Width * 4
                 for ly = 0, h - 1 do
                     for lx = 0, w - 1 do
-                        write_u32(write_ptr, write_ptr_base + lx * 4, IM_COL32(255, 255, 255, SampleCornerFillOrStroke(lx + 0.5, ly + 0.5, thickness, line_normals, line_distances, num_lines)))
+                        IM_WRITE_U32(write_ptr, write_ptr_base + lx * 4, IM_COL32(255, 255, 255, SampleCornerFillOrStroke(lx + 0.5, ly + 0.5, thickness, line_normals, line_distances, num_lines)))
                     end
                     write_ptr_base = write_ptr_base + pitch
                 end
