@@ -3943,7 +3943,7 @@ function IM_DRAW_LIST:AddConvexPolyFilled(points, points_count, col, flags)
 end
 
 local function ImTriangleIsClockwise(a, b, c)
-    return ((b.x - a.x) * (c.y - b.y)) - ((c.x - b.x) * (b.y - a.y)) > 0.0
+    return ((b[1] - a[1]) * (c[2] - b[2])) - ((c[1] - b[1]) * (b[2] - a[2])) > 0.0
 end
 
 --- @enum ImTriangulatorNodeType
@@ -3974,30 +3974,30 @@ function IM_TRIANGULATOR_NODE:Unlink(nodes)
 end
 
 --- @class ImTriangulatorNodeSpan
---- @field Data    table
---- @field _Offset int   # LUA: Flat-buffer region offset; upstream stores adjusted pointers
+--- @field _Offset int   # LUA: Flat-buffer region offset
 --- @field Size    int
 local IM_TRIANGULATOR_NODE_SPAN = {}
 IM_TRIANGULATOR_NODE_SPAN.__index = IM_TRIANGULATOR_NODE_SPAN
 
 --- @return ImTriangulatorNodeSpan
 local function ImTriangulatorNodeSpan()
-    return setmetatable({ Data = nil, _Offset = 0, Size = 0 }, IM_TRIANGULATOR_NODE_SPAN)
+    return setmetatable({ _Offset = 0, Size = 0 }, IM_TRIANGULATOR_NODE_SPAN)
 end
 
+--- @param data (ImTriangulatorNode|int)[]
 --- @param node int
-function IM_TRIANGULATOR_NODE_SPAN:push_back(node)
+function IM_TRIANGULATOR_NODE_SPAN:push_back(data, node)
     self.Size = self.Size + 1
-    self.Data[self._Offset + self.Size] = node
+    data[self._Offset + self.Size] = node
 end
 
---- @param idx   int
---- @param nodes ImTriangulatorNode[]
-function IM_TRIANGULATOR_NODE_SPAN:find_erase_unsorted(idx, nodes)
+--- @param data (ImTriangulatorNode|int)[]
+--- @param idx  int
+function IM_TRIANGULATOR_NODE_SPAN:find_erase_unsorted(data, idx)
     for i = self.Size, 1, -1 do
         local data_i = self._Offset + i
-        if nodes[self.Data[data_i]].Index == idx then
-            self.Data[data_i] = self.Data[self._Offset + self.Size]
+        if data[data[data_i]].Index == idx then
+            data[data_i] = data[self._Offset + self.Size]
             self.Size = self.Size - 1
             return
         end
@@ -4006,8 +4006,8 @@ end
 
 --- @class ImTriangulator
 --- @field _TrianglesLeft int
---- @field _Nodes         int
---- @field _NodeData      ImTriangulatorNode[]
+--- @field _Head          int   # LUA: _Nodes pointer represented as a node index
+--- @field _Data          table # LUA: Flat node/span scratch storage
 --- @field _Ears          ImTriangulatorNodeSpan
 --- @field _Reflexes      ImTriangulatorNodeSpan
 local IM_TRIANGULATOR = {}
@@ -4017,8 +4017,8 @@ IM_TRIANGULATOR.__index = IM_TRIANGULATOR
 local function ImTriangulator()
     return setmetatable({
         _TrianglesLeft = 0,
-        _Nodes         = 0,
-        _NodeData      = nil,
+        _Head          = 0,
+        _Data          = nil,
         _Ears          = ImTriangulatorNodeSpan(),
         _Reflexes      = ImTriangulatorNodeSpan()
     }, IM_TRIANGULATOR)
@@ -4036,13 +4036,17 @@ end
 function IM_TRIANGULATOR:Init(points, points_count, scratch_buffer)
     IM_ASSERT(scratch_buffer ~= nil and points_count >= 3)
     self._TrianglesLeft = IM_TRIANGULATOR.EstimateTriangleCount(points_count)
-    self._Nodes = 1
-    self._NodeData = scratch_buffer
-    self._Ears.Data = scratch_buffer
-    self._Ears._Offset = points_count
+    self._Head = 1
+    self._Data = scratch_buffer
+    local node_capacity = scratch_buffer._NodeCapacity or 0
+    for i = node_capacity + 1, points_count do
+        scratch_buffer[i] = ImTriangulatorNode()
+    end
+    node_capacity = math.max(node_capacity, points_count)
+    scratch_buffer._NodeCapacity = node_capacity
+    self._Ears._Offset = node_capacity
     self._Ears.Size = 0
-    self._Reflexes.Data = scratch_buffer
-    self._Reflexes._Offset = points_count * 2
+    self._Reflexes._Offset = node_capacity + points_count
     self._Reflexes.Size = 0
     self:BuildNodes(points, points_count)
     self:BuildReflexes()
@@ -4052,13 +4056,9 @@ end
 --- @param points       ImVec2[]
 --- @param points_count int
 function IM_TRIANGULATOR:BuildNodes(points, points_count)
-    local nodes = self._NodeData
+    local nodes = self._Data
     for i = 1, points_count do
         local node = nodes[i]
-        if getmetatable(node) ~= IM_TRIANGULATOR_NODE then
-            node = ImTriangulatorNode()
-            nodes[i] = node
-        end
         node.Type = ImTriangulatorNodeType.Convex
         node.Index = i
         ImVec2_Copy(node.Pos, points[i])
@@ -4070,42 +4070,42 @@ function IM_TRIANGULATOR:BuildNodes(points, points_count)
 end
 
 function IM_TRIANGULATOR:BuildReflexes()
-    local nodes = self._NodeData
-    local n1_ptr = self._Nodes
+    local nodes = self._Data
+    local n1_idx = self._Head
     for _ = self._TrianglesLeft, 0, -1 do
-        local n1 = nodes[n1_ptr]
+        local n1 = nodes[n1_idx]
         if not ImTriangleIsClockwise(nodes[n1.Prev].Pos, n1.Pos, nodes[n1.Next].Pos) then
             n1.Type = ImTriangulatorNodeType.Reflex
-            self._Reflexes:push_back(n1_ptr)
+            self._Reflexes:push_back(nodes, n1_idx)
         end
-        n1_ptr = n1.Next
+        n1_idx = n1.Next
     end
 end
 
 function IM_TRIANGULATOR:BuildEars()
-    local nodes = self._NodeData
-    local n1_ptr = self._Nodes
+    local nodes = self._Data
+    local n1_idx = self._Head
     for _ = self._TrianglesLeft, 0, -1 do
-        local n1 = nodes[n1_ptr]
+        local n1 = nodes[n1_idx]
         if n1.Type == ImTriangulatorNodeType.Convex and self:IsEar(nodes[n1.Prev].Index, n1.Index, nodes[n1.Next].Index, nodes[n1.Prev].Pos, n1.Pos, nodes[n1.Next].Pos) then
             n1.Type = ImTriangulatorNodeType.Ear
-            self._Ears:push_back(n1_ptr)
+            self._Ears:push_back(nodes, n1_idx)
         end
-        n1_ptr = n1.Next
+        n1_idx = n1.Next
     end
 end
 
 --- @param out_triangle int[]
 function IM_TRIANGULATOR:GetNextTriangle(out_triangle)
-    local nodes = self._NodeData
+    local nodes = self._Data
     if self._Ears.Size == 0 then
         self:FlipNodeList()
 
-        local node_ptr = self._Nodes
+        local node_idx = self._Head
         for _ = self._TrianglesLeft, 0, -1 do
-            local node = nodes[node_ptr]
+            local node = nodes[node_idx]
             node.Type = ImTriangulatorNodeType.Convex
-            node_ptr = node.Next
+            node_idx = node.Next
         end
         self._Reflexes.Size = 0
         self:BuildReflexes()
@@ -4113,21 +4113,21 @@ function IM_TRIANGULATOR:GetNextTriangle(out_triangle)
 
         if self._Ears.Size == 0 then
             IM_ASSERT(self._TrianglesLeft > 0)
-            self._Ears.Data[self._Ears._Offset + 1] = self._Nodes
+            nodes[self._Ears._Offset + 1] = self._Head
             self._Ears.Size = 1
         end
     end
 
-    local ear_ptr = self._Ears.Data[self._Ears._Offset + self._Ears.Size]
+    local ear_idx = nodes[self._Ears._Offset + self._Ears.Size]
     self._Ears.Size = self._Ears.Size - 1
-    local ear = nodes[ear_ptr]
+    local ear = nodes[ear_idx]
     out_triangle[1] = nodes[ear.Prev].Index
     out_triangle[2] = ear.Index
     out_triangle[3] = nodes[ear.Next].Index
 
     ear:Unlink(nodes)
-    if ear_ptr == self._Nodes then
-        self._Nodes = ear.Next
+    if ear_idx == self._Head then
+        self._Head = ear.Next
     end
 
     self:ReclassifyNode(ear.Prev)
@@ -4136,24 +4136,24 @@ function IM_TRIANGULATOR:GetNextTriangle(out_triangle)
 end
 
 function IM_TRIANGULATOR:FlipNodeList()
-    local nodes = self._NodeData
-    local prev = self._Nodes
-    local temp = self._Nodes
-    local current = nodes[self._Nodes].Next
+    local nodes = self._Data
+    local prev = self._Head
+    local temp = self._Head
+    local current = nodes[self._Head].Next
     nodes[prev].Next = prev
     nodes[prev].Prev = prev
-    while current ~= self._Nodes do
+    while current ~= self._Head do
         temp = nodes[current].Next
 
         nodes[current].Next = prev
         nodes[prev].Prev = current
-        nodes[self._Nodes].Next = current
-        nodes[current].Prev = self._Nodes
+        nodes[self._Head].Next = current
+        nodes[current].Prev = self._Head
 
         prev = current
         current = temp
     end
-    self._Nodes = prev
+    self._Head = prev
 end
 
 --- @param i0 int
@@ -4165,9 +4165,9 @@ end
 --- @return bool
 function IM_TRIANGULATOR:IsEar(i0, i1, i2, v0, v1, v2)
     local reflexes = self._Reflexes
-    local nodes = self._NodeData
+    local nodes = self._Data
     for i = 1, reflexes.Size do
-        local reflex = nodes[reflexes.Data[reflexes._Offset + i]]
+        local reflex = nodes[nodes[reflexes._Offset + i]]
         if reflex.Index ~= i0 and reflex.Index ~= i1 and reflex.Index ~= i2 and ImStd.ImTriangleContainsPoint(v0, v1, v2, reflex.Pos) then
             return false
         end
@@ -4175,10 +4175,10 @@ function IM_TRIANGULATOR:IsEar(i0, i1, i2, v0, v1, v2)
     return true
 end
 
---- @param n1_ptr int
-function IM_TRIANGULATOR:ReclassifyNode(n1_ptr)
-    local nodes = self._NodeData
-    local n1 = nodes[n1_ptr]
+--- @param n1_idx int
+function IM_TRIANGULATOR:ReclassifyNode(n1_idx)
+    local nodes = self._Data
+    local n1 = nodes[n1_idx]
     local n0 = nodes[n1.Prev]
     local n2 = nodes[n1.Next]
     local type
@@ -4194,14 +4194,14 @@ function IM_TRIANGULATOR:ReclassifyNode(n1_ptr)
         return
     end
     if n1.Type == ImTriangulatorNodeType.Reflex then
-        self._Reflexes:find_erase_unsorted(n1.Index, nodes)
+        self._Reflexes:find_erase_unsorted(nodes, n1.Index)
     elseif n1.Type == ImTriangulatorNodeType.Ear then
-        self._Ears:find_erase_unsorted(n1.Index, nodes)
+        self._Ears:find_erase_unsorted(nodes, n1.Index)
     end
     if type == ImTriangulatorNodeType.Reflex then
-        self._Reflexes:push_back(n1_ptr)
+        self._Reflexes:push_back(nodes, n1_idx)
     elseif type == ImTriangulatorNodeType.Ear then
-        self._Ears:push_back(n1_ptr)
+        self._Ears:push_back(nodes, n1_idx)
     end
     n1.Type = type
 end
@@ -6020,15 +6020,13 @@ function IM_DRAW_LIST:PushClipRect(cr_min, cr_max, intersect_with_current_clip_r
 
     if intersect_with_current_clip_rect then
         local current = self._CmdHeader.ClipRect
-
-        if cr.x < current.x then cr.x = current.x end
-        if cr.y < current.y then cr.y = current.y end
-        if cr.z > current.z then cr.z = current.z end
-        if cr.w > current.w then cr.w = current.w end
+        if cr[1] < current[1] then cr[1] = current[1] end
+        if cr[2] < current[2] then cr[2] = current[2] end
+        if cr[3] > current[3] then cr[3] = current[3] end
+        if cr[4] > current[4] then cr[4] = current[4] end
     end
-
-    cr.z = ImMax(cr.x, cr.z)
-    cr.w = ImMax(cr.y, cr.w)
+    cr[3] = ImMax(cr[1], cr[3])
+    cr[4] = ImMax(cr[2], cr[4])
 
     self._ClipRectStack:push_back(cr)
     ImVec4_Copy(self._CmdHeader.ClipRect, cr)
