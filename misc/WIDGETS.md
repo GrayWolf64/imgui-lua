@@ -15,7 +15,7 @@
 | Color | `DColorMixer`, DColorButton | ColorButton, ColorEdit3/4, `ColorPicker4`(selectable color cube / hue wheel + sv triangle) | `DColorMixer` only supports color cube(`DColorCube`), has limited options, and does not have popups |
 | Progress | DProgressBar | ProgressBar | - |
 | Tooltip | DTooltip | BeginTooltip + EndTooltip | - |
-| Tabs | `DPropertySheet` | **NYI** | - |
+| Tabs | `DPropertySheet` | BeginTabBar + EndTabBar, BeginTabItem + EndTabItem, ... | - |
 | Collapsible | DCategoryList, DCollapsibleCategory | CollapsingHeader | - |
 | Layout | DForm, DGrid, DIconLayout | SameLine, Spacing, BeginGroup, ... | - |
 | Plot | - | `PlotLines`, `PlotHistogram` | - |
