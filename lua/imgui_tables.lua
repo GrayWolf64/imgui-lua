@@ -67,6 +67,136 @@ function ImGui.BeginTable(str_id, columns_count, flags, outer_size, inner_width)
     return true
 end
 
+--- @param tbl ImGuiTable
+function ImGui.TableApplyQueuedRequests(tbl)
+    -- Handle resizing request
+    -- (We process this in the TableBegin() of the first instance of each table)
+    if tbl.InstanceCurrent == 0 then
+        if tbl.ResizedColumn ~= -1 and tbl.ResizedColumnNextWidth ~= FLT_MAX then
+            ImGui.TableSetColumnWidth(tbl.ResizedColumn, tbl.ResizedColumnNextWidth)
+        end
+        tbl.LastResizedColumn = tbl.ResizedColumn
+        tbl.ResizedColumnNextWidth = FLT_MAX
+        tbl.ResizedColumn = -1
+
+        -- Process auto-fit for single column, which is a special case for stretch columns and fixed columns with FixedSame policy
+        if tbl.AutoFitSingleColumn ~= -1 then
+            ImGui.TableSetColumnWidth(tbl.AutoFitSingleColumn, tbl.Columns[tbl.AutoFitSingleColumn].WidthAuto)
+            tbl.AutoFitSingleColumn = -1
+        end
+    end
+
+    -- Handle reordering request
+    if tbl.InstanceCurrent == 0 then
+        tbl.LastHeldHeaderColumn = tbl.HeldHeaderColumn
+        tbl.HeldHeaderColumn = -1
+        if tbl.ReorderColumn ~= -1 and tbl.ReorderColumnDstOrder ~= -1 then
+            ImGui.TableSetColumnDisplayOrder(tbl, tbl.ReorderColumn, tbl.ReorderColumnDstOrder)
+            tbl.ReorderColumnDstOrder = -1
+        end
+
+        -- Release
+        local g = GImGui
+        if g.ActiveId == 0 then
+            tbl.ReorderColumn = -1
+        end
+    end
+
+    -- Handle reset requests (display order / visibility / sizes)
+    if tbl.IsResetDisplayOrderRequest then
+        for n = 1, tbl.ColumnsCount do
+            tbl.Columns[n].DisplayOrder = n
+            tbl.DisplayOrderToIndex[n] = n
+        end
+        tbl.IsResetDisplayOrderRequest = false
+        tbl.IsSettingsDirty = true
+    end
+    if tbl.IsResetVisibilityRequest then
+        for column_n = 1, tbl.ColumnsCount do
+            ImGui.TableInitColumnDefaults(tbl, tbl.Columns[column_n], column_n, ImGuiTableFlags.Hideable)
+        end
+        tbl.IsResetVisibilityRequest = false
+        tbl.IsSettingsDirty = true
+    end
+    if tbl.IsResetSizesRequest then
+        for column_n = 1, tbl.ColumnsCount do
+            ImGui.TableInitColumnDefaults(tbl, tbl.Columns[column_n], column_n, ImGuiTableFlags.Resizable)
+        end
+        tbl.IsResetSizesRequest = false
+        tbl.IsSettingsDirty = true
+    end
+end
+
+-- Apply immediately. See TableQueueSetColumnDisplayOrder() for additional checks/constraints
+--- @param tbl       ImGuiTable
+--- @param column_n  int # 1-based
+--- @param dst_order int # 1-based
+function ImGui.TableSetColumnDisplayOrder(tbl, column_n, dst_order)
+    IM_ASSERT(column_n >= 1 and column_n <= tbl.ColumnsCount)
+    IM_ASSERT(dst_order >= 1 and dst_order <= tbl.ColumnsCount)
+
+    local src_column = tbl.Columns[column_n]
+    local src_order = src_column.DisplayOrder
+    if src_order == dst_order then
+        return
+    end
+    local reorder_dir = dst_order < src_order and -1 or 1
+
+    src_column.DisplayOrder = dst_order
+    for order_n = src_order + reorder_dir, dst_order, reorder_dir do
+        local column = tbl.Columns[tbl.DisplayOrderToIndex[order_n]]
+        column.DisplayOrder = column.DisplayOrder - reorder_dir
+    end
+
+    for n = 1, tbl.ColumnsCount do
+        tbl.DisplayOrderToIndex[tbl.Columns[n].DisplayOrder] = n
+    end
+    tbl.IsSettingsDirty = true
+end
+
+--- @param tbl       ImGuiTable
+--- @param src_order int # 1-based
+--- @param dst_order int # 1-based
+--- @return int
+local function TableGetMaxDisplayOrderAllowed(tbl, src_order, dst_order)
+    dst_order = ImClamp(dst_order, 1, tbl.ColumnsCount)
+    if src_order == dst_order then
+        return dst_order
+    end
+
+    -- Cannot cross over the frozen column limit when interactively reordering
+    if tbl.FreezeColumnsRequest > 0 then
+        dst_order = src_order <= tbl.FreezeColumnsRequest and ImMin(dst_order, tbl.FreezeColumnsRequest) or ImMax(dst_order, tbl.FreezeColumnsRequest + 1)
+    end
+
+    -- Cannot cross over a column with the ImGuiTableColumnFlags_NoReorder flag
+    local reorder_dir = src_order < dst_order and 1 or -1
+    local order_n = src_order
+    while (src_order < dst_order and order_n <= dst_order) or (dst_order < src_order and order_n >= dst_order) do
+        if bit.band(tbl.Columns[tbl.DisplayOrderToIndex[order_n]].Flags, ImGuiTableColumnFlags.NoReorder) ~= 0 then
+            dst_order = order_n == src_order and src_order or order_n - reorder_dir
+            break
+        end
+        order_n = order_n + reorder_dir
+    end
+    return dst_order
+end
+
+-- Reorder requested by user interaction
+--- @param tbl       ImGuiTable
+--- @param column_n  int # 1-based
+--- @param dst_order int # 1-based
+function ImGui.TableQueueSetColumnDisplayOrder(tbl, column_n, dst_order)
+    local src_order = tbl.Columns[column_n].DisplayOrder
+    tbl.ReorderColumn = column_n
+    tbl.ReorderColumnDstOrder = -1
+    dst_order = TableGetMaxDisplayOrderAllowed(tbl, src_order, dst_order)
+    if tbl.IsLayoutLocked and dst_order == src_order then
+        return
+    end
+    tbl.ReorderColumnDstOrder = dst_order
+end
+
 --- @param tbl      ImGuiTable
 --- @param column   ImGuiTableColumn
 --- @param column_n int # 1-based
@@ -139,6 +269,22 @@ local function TableSetupColumnFlags(tbl, column, column_n, flags_in)
     end
 end
 
+--- @param tbl  ImGuiTable
+--- @param rect ImRect
+function ImGui.TableApplyExternalUnclipRect(tbl, rect)
+    if rect:IsInverted() then
+        return
+    end
+    for column_n = 1, tbl.ColumnsCount do
+        local column = tbl.Columns[column_n]
+        if not column.IsRequestOutput then
+            if rect:Overlaps(ImRect(column.MinX, tbl.WorkRect.Min.y, column.MaxX, FLT_MAX)) then
+                column.IsRequestOutput = true
+            end
+        end
+    end
+end
+
 function ImGui.EndTable()
     -- TODO:
 end
@@ -176,6 +322,35 @@ function ImGui.TableGetColumnCount()
     local g = GImGui
     local tbl = g.CurrentTable
     return tbl and tbl.ColumnsCount or 0
+end
+
+--- @param column_n? int # 1-based, negative for current column
+--- @return string?
+function ImGui.TableGetColumnName(column_n)
+    if column_n == nil then column_n = -1 end
+    local g = GImGui
+    local tbl = g.CurrentTable
+    if not tbl then
+        return nil
+    end
+    if column_n < 0 then
+        column_n = tbl.CurrentColumn
+    end
+    return ImGui.TableGetColumnNameEx(tbl, column_n)
+end
+
+--- @param tbl      ImGuiTable
+--- @param column_n int # 1-based
+--- @return string
+function ImGui.TableGetColumnNameEx(tbl, column_n)
+    if tbl.IsLayoutLocked == false and column_n > tbl.DeclColumnsCount then
+        return ""
+    end
+    local column = tbl.Columns[column_n]
+    if column.NameOffset == -1 then
+        return ""
+    end
+    return ImBuf2Str(tbl.ColumnsNames.Buf.Data, column.NameOffset)
 end
 
 --- @param column_n int # 1-based, negative for current column
@@ -257,6 +432,51 @@ function ImGui.TableGetHoveredRow()
     end
     local table_instance = ImGui.TableGetInstanceData(tbl, tbl.InstanceCurrent)
     return table_instance.HoveredRowLast
+end
+
+--- @param target    ImGuiTableBgTarget
+--- @param color     ImU32
+--- @param column_n? int # 1-based, -1 for current column
+function ImGui.TableSetBgColor(target, color, column_n)
+    if column_n == nil then column_n = -1 end
+    local g = GImGui
+    local tbl = g.CurrentTable
+    IM_ASSERT_USER_ERROR_RET(tbl ~= nil, "Call should only be done while in BeginTable() scope!")
+    IM_ASSERT(target ~= ImGuiTableBgTarget.None)
+
+    if color == IM_COL32_DISABLE then
+        color = 0
+    end
+
+    -- We cannot draw the cell or row background immediately as we don't know the row height at this point in time
+    if target == ImGuiTableBgTarget.CellBg then
+        if tbl.RowPosY1 > tbl.InnerClipRect.Max.y then
+            return
+        end
+        if column_n == -1 then
+            column_n = tbl.CurrentColumn
+        end
+        if not IM_BITARRAY_TESTBIT(tbl.VisibleMaskByIndex, column_n - 1) then
+            return
+        end
+        if tbl.RowCellDataCurrent < 0 then
+            tbl.RowCellDataCurrent = 1
+        elseif tbl.RowCellData[tbl.RowCellDataCurrent].Column ~= column_n then
+            tbl.RowCellDataCurrent = tbl.RowCellDataCurrent + 1
+        end
+        local cell_data = tbl.RowCellData[tbl.RowCellDataCurrent]
+        cell_data.BgColor = color
+        cell_data.Column = column_n
+    elseif target == ImGuiTableBgTarget.RowBg0 or target == ImGuiTableBgTarget.RowBg1 then
+        if tbl.RowPosY1 > tbl.InnerClipRect.Max.y then
+            return
+        end
+        IM_ASSERT(column_n == -1)
+        local bg_idx = target == ImGuiTableBgTarget.RowBg1 and 2 or 1
+        tbl.RowBgColor[bg_idx] = color
+    else
+        IM_ASSERT(false)
+    end
 end
 
 --- @return int
@@ -442,11 +662,54 @@ function ImGui.TableUpdateColumnsWeightFromWidth(tbl)
 end
 
 function ImGui.TablePushBackgroundChannel()
-    -- TODO:
+    local g = GImGui
+    local window = g.CurrentWindow
+    local tbl = g.CurrentTable
+
+    -- Optimization: avoid SetCurrentChannel() + PushClipRect()
+    ImRect_Copy(tbl.HostBackupInnerClipRect, window.ClipRect)
+    ImGui.SetWindowClipRectBeforeSetChannel(window, tbl.Bg2ClipRectForDrawCmd)
+    tbl.DrawSplitter:SetCurrentChannel(window.DrawList, tbl.Bg2DrawChannelCurrent)
 end
 
 function ImGui.TablePopBackgroundChannel()
-    -- TODO:
+    local g = GImGui
+    local window = g.CurrentWindow
+    local tbl = g.CurrentTable
+
+    -- Optimization: avoid PopClipRect() + SetCurrentChannel()
+    ImGui.SetWindowClipRectBeforeSetChannel(window, tbl.HostBackupInnerClipRect)
+    tbl.DrawSplitter:SetCurrentChannel(window.DrawList, tbl.Columns[tbl.CurrentColumn].DrawChannelCurrent)
+end
+
+-- Also see TableBeginCell()
+--- @param column_n int # 1-based
+function ImGui.TablePushColumnChannel(column_n)
+    local g = GImGui
+    local tbl = g.CurrentTable
+
+    -- Optimization: avoid SetCurrentChannel() + PushClipRect()
+    if bit.band(tbl.Flags, ImGuiTableFlags.NoClip) ~= 0 then
+        return
+    end
+    local window = g.CurrentWindow
+    local column = tbl.Columns[column_n]
+    ImGui.SetWindowClipRectBeforeSetChannel(window, column.ClipRect)
+    tbl.DrawSplitter:SetCurrentChannel(window.DrawList, column.DrawChannelCurrent)
+end
+
+function ImGui.TablePopColumnChannel()
+    local g = GImGui
+    local tbl = g.CurrentTable
+
+    -- Optimization: avoid PopClipRect() + SetCurrentChannel()
+    if bit.band(tbl.Flags, ImGuiTableFlags.NoClip) ~= 0 or tbl.CurrentColumn == -1 then
+        return
+    end
+    local window = g.CurrentWindow
+    local column = tbl.Columns[tbl.CurrentColumn]
+    ImGui.SetWindowClipRectBeforeSetChannel(window, column.ClipRect)
+    tbl.DrawSplitter:SetCurrentChannel(window.DrawList, column.DrawChannelCurrent)
 end
 
 --- @param column ImGuiTableColumn
@@ -485,4 +748,205 @@ function ImGui.TableGetColumnNextSortDirection(column)
     end
     IM_ASSERT(false)
     return ImGuiSortDirection.None
+end
+
+--- @param column_n             int # 1-based
+--- @param sort_direction       ImGuiSortDirection
+--- @param append_to_sort_specs bool
+function ImGui.TableSetColumnSortDirection(column_n, sort_direction, append_to_sort_specs)
+    local g = GImGui
+    local tbl = g.CurrentTable
+
+    if bit.band(tbl.Flags, ImGuiTableFlags.SortMulti) == 0 then
+        append_to_sort_specs = false
+    end
+    if bit.band(tbl.Flags, ImGuiTableFlags.SortTristate) == 0 then
+        IM_ASSERT(sort_direction ~= ImGuiSortDirection.None)
+    end
+
+    local sort_order_max = 0
+    if append_to_sort_specs then
+        for other_column_n = 1, tbl.ColumnsCount do
+            sort_order_max = ImMax(sort_order_max, tbl.Columns[other_column_n].SortOrder)
+        end
+    end
+
+    local column = tbl.Columns[column_n]
+    column.SortDirection = sort_direction
+    if column.SortDirection == ImGuiSortDirection.None then
+        column.SortOrder = -1
+    elseif column.SortOrder == -1 or not append_to_sort_specs then
+        column.SortOrder = append_to_sort_specs and sort_order_max + 1 or 0
+    end
+
+    for other_column_n = 1, tbl.ColumnsCount do
+        local other_column = tbl.Columns[other_column_n]
+        if other_column_n ~= column_n and not append_to_sort_specs then
+            other_column.SortOrder = -1
+        end
+        ImGui.TableFixColumnSortDirection(tbl, other_column)
+    end
+    tbl.IsSettingsDirty = true
+    tbl.IsSortSpecsDirty = true
+end
+
+--- @param tbl ImGuiTable
+function ImGui.TableSortSpecsSanitize(tbl)
+    IM_ASSERT(bit.band(tbl.Flags, ImGuiTableFlags.Sortable) ~= 0)
+
+    -- Clear SortOrder from hidden column and verify that there's no gap or duplicate
+    local sort_order_count = 0
+    -- LUA: use sets for the 64-bit masks to avoid LuaJIT's 32-bit shift wrapping
+    local sort_order_mask = {}
+    for column_n = 1, tbl.ColumnsCount do
+        local column = tbl.Columns[column_n]
+        if column.SortOrder ~= -1 and not column.IsEnabled then
+            column.SortOrder = -1
+        end
+        if column.SortOrder == -1 then
+            goto __CONTINUE__
+        end
+        sort_order_count = sort_order_count + 1
+        sort_order_mask[column.SortOrder] = true
+        IM_ASSERT(sort_order_count < 64)
+        :: __CONTINUE__ ::
+    end
+
+    local need_fix_linearize = false
+    for sort_n = 0, sort_order_count - 1 do
+        if not sort_order_mask[sort_n] then
+            need_fix_linearize = true
+            break
+        end
+    end
+    local need_fix_single_sort_order = sort_order_count > 1 and bit.band(tbl.Flags, ImGuiTableFlags.SortMulti) == 0
+    if need_fix_linearize or need_fix_single_sort_order then
+        local fixed_mask = {}
+        for sort_n = 0, sort_order_count - 1 do
+            -- Fix: Rewrite sort order fields if needed so they have no gap or duplicate
+            -- (e.g. SortOrder 0 disappeared, SortOrder 1..2 exists --> rewrite them as SortOrder 0..1)
+            local column_with_smallest_sort_order = -1
+            for column_n = 1, tbl.ColumnsCount do
+                if not fixed_mask[column_n] and tbl.Columns[column_n].SortOrder ~= -1 then
+                    if column_with_smallest_sort_order == -1 or tbl.Columns[column_n].SortOrder < tbl.Columns[column_with_smallest_sort_order].SortOrder then
+                        column_with_smallest_sort_order = column_n
+                    end
+                end
+            end
+            IM_ASSERT(column_with_smallest_sort_order ~= -1)
+            fixed_mask[column_with_smallest_sort_order] = true
+            tbl.Columns[column_with_smallest_sort_order].SortOrder = sort_n
+
+            -- Fix: Make sure only one column has a SortOrder if ImGuiTableFlags_SortMulti is not set
+            if need_fix_single_sort_order then
+                sort_order_count = 1
+                for column_n = 1, tbl.ColumnsCount do
+                    if column_n ~= column_with_smallest_sort_order then
+                        tbl.Columns[column_n].SortOrder = -1
+                    end
+                end
+                break
+            end
+        end
+    end
+
+    -- Fallback default sort order (if no column with the ImGuiTableColumnFlags_DefaultSort flag)
+    if sort_order_count == 0 and bit.band(tbl.Flags, ImGuiTableFlags.SortTristate) == 0 then
+        for column_n = 1, tbl.ColumnsCount do
+            local column = tbl.Columns[column_n]
+            if column.IsEnabled and bit.band(column.Flags, ImGuiTableColumnFlags.NoSort) == 0 then
+                sort_order_count = 1
+                column.SortOrder = 0
+                column.SortDirection = TableGetColumnAvailSortDirection(column, 0)
+                break
+            end
+        end
+    end
+
+    tbl.SortSpecsCount = sort_order_count
+end
+
+--- @param tbl ImGuiTable
+function ImGui.TableSortSpecsBuild(tbl)
+    local dirty = tbl.IsSortSpecsDirty
+    if dirty then
+        ImGui.TableSortSpecsSanitize(tbl)
+        tbl.SortSpecsMulti:resize(tbl.SortSpecsCount <= 1 and 0 or tbl.SortSpecsCount)
+        tbl.SortSpecs.SpecsDirty = true -- Mark as dirty for user
+        tbl.IsSortSpecsDirty = false -- Mark as not dirty for us
+    end
+
+    -- Write output
+    local sort_specs
+    if tbl.SortSpecsCount == 0 then
+        sort_specs = nil
+    elseif tbl.SortSpecsCount == 1 then
+        -- LUA: one-element array, reusing the published view
+        sort_specs = tbl.SortSpecs.Specs
+        if sort_specs == nil or sort_specs[1] ~= tbl.SortSpecsSingle then
+            sort_specs = { tbl.SortSpecsSingle }
+        end
+    else
+        sort_specs = tbl.SortSpecsMulti.Data
+    end
+    if dirty and sort_specs ~= nil then
+        for column_n = 1, tbl.ColumnsCount do
+            local column = tbl.Columns[column_n]
+            local sort_spec
+            if column.SortOrder == -1 then
+                goto __CONTINUE__
+            end
+            IM_ASSERT(column.SortOrder < tbl.SortSpecsCount)
+            sort_spec = sort_specs[column.SortOrder + 1]
+            sort_spec.ColumnUserID = column.UserData
+            sort_spec.ColumnIndex = column_n
+            sort_spec.SortOrder = column.SortOrder
+            sort_spec.SortDirection = column.SortDirection
+            :: __CONTINUE__ ::
+        end
+    end
+
+    tbl.SortSpecs.Specs = sort_specs
+    tbl.SortSpecs.SpecsCount = tbl.SortSpecsCount
+end
+
+--- @return float
+function ImGui.TableGetHeaderRowHeight()
+    local g = GImGui
+    local tbl = g.CurrentTable
+    local row_height = g.FontSize
+    for column_n = 1, tbl.ColumnsCount do
+        if IM_BITARRAY_TESTBIT(tbl.EnabledMaskByIndex, column_n - 1) then
+            if bit.band(tbl.Columns[column_n].Flags, ImGuiTableColumnFlags.NoHeaderLabel) == 0 then
+                row_height = ImMax(row_height, ImGui.CalcTextSize(ImGui.TableGetColumnNameEx(tbl, column_n)).y)
+            end
+        end
+    end
+    return row_height + g.Style.CellPadding.y * 2.0
+end
+
+--- @return float
+function ImGui.TableGetHeaderAngledMaxLabelWidth()
+    local g = GImGui
+    local tbl = g.CurrentTable
+    local width = 0.0
+    for column_n = 1, tbl.ColumnsCount do
+        if IM_BITARRAY_TESTBIT(tbl.EnabledMaskByIndex, column_n - 1) then
+            if bit.band(tbl.Columns[column_n].Flags, ImGuiTableColumnFlags.AngledHeader) ~= 0 then
+                width = ImMax(width, ImGui.CalcTextSize(ImGui.TableGetColumnNameEx(tbl, column_n), nil, true).x)
+            end
+        end
+    end
+    return width + g.Style.CellPadding.y * 2.0 -- Swap padding
+end
+
+-- Preemptively overwrite the clipping rectangle without altering the command buffer
+-- The subsequent SetCurrentChannel() updates the draw command once
+--- @param window    ImGuiWindow
+--- @param clip_rect ImRect
+function ImGui.SetWindowClipRectBeforeSetChannel(window, clip_rect)
+    local clip_rect_vec4 = clip_rect:ToVec4()
+    ImRect_Copy(window.ClipRect, clip_rect)
+    ImVec4_Copy(window.DrawList._CmdHeader.ClipRect, clip_rect_vec4)
+    ImVec4_Copy(window.DrawList._ClipRectStack.Data[window.DrawList._ClipRectStack.Size], clip_rect_vec4)
 end
