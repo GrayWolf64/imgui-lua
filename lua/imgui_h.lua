@@ -2354,8 +2354,142 @@ ImGuiTreeNodeFlags.CollapsingHeader = bitOr(ImGuiTreeNodeFlags.Framed, ImGuiTree
 ImGuiTreeNodeFlags.OpenOnMask_ = bitOr(ImGuiTreeNodeFlags.OpenOnDoubleClick, ImGuiTreeNodeFlags.OpenOnArrow)
 ImGuiTreeNodeFlags.DrawLinesMask_ = bitOr(ImGuiTreeNodeFlags.DrawLinesNone, ImGuiTreeNodeFlags.DrawLinesFull, ImGuiTreeNodeFlags.DrawLinesToNodes)
 
---- @enum ImGuiTableFlags
-ImGuiTableFlags =
-{
-    None = 0,
+--- @enum ImGuiSortDirection
+ImGuiSortDirection = {
+    None       = 0,
+    Ascending  = 1,
+    Descending = 2,
 }
+
+--- @enum ImGuiTableFlags
+ImGuiTableFlags = {
+    -- Features
+    None                      = 0,
+    Resizable                 = bitLShift(1, 0),
+    Reorderable               = bitLShift(1, 1),
+    Hideable                  = bitLShift(1, 2),
+    Sortable                  = bitLShift(1, 3),
+    NoSavedSettings           = bitLShift(1, 4),
+    ContextMenuInBody         = bitLShift(1, 5),
+    -- Decorations
+    RowBg                     = bitLShift(1, 6),
+    BordersInnerH             = bitLShift(1, 7),
+    BordersOuterH             = bitLShift(1, 8),
+    BordersInnerV             = bitLShift(1, 9),
+    BordersOuterV             = bitLShift(1, 10),
+    NoBordersInBody           = bitLShift(1, 11),
+    NoBordersInBodyUntilResize = bitLShift(1, 12),
+    -- Sizing Policy
+    SizingFixedFit            = bitLShift(1, 13),
+    SizingFixedSame           = bitLShift(2, 13),
+    SizingStretchProp         = bitLShift(3, 13),
+    SizingStretchSame         = bitLShift(4, 13),
+    -- Sizing Extra Options
+    NoHostExtendX             = bitLShift(1, 16),
+    NoHostExtendY             = bitLShift(1, 17),
+    NoKeepColumnsVisible      = bitLShift(1, 18),
+    PreciseWidths             = bitLShift(1, 19),
+    -- Clipping
+    NoClip                    = bitLShift(1, 20),
+    -- Padding
+    PadOuterX                 = bitLShift(1, 21),
+    NoPadOuterX               = bitLShift(1, 22),
+    NoPadInnerX               = bitLShift(1, 23),
+    -- Scrolling
+    ScrollX                   = bitLShift(1, 24),
+    ScrollY                   = bitLShift(1, 25),
+    -- Sorting
+    SortMulti                 = bitLShift(1, 26),
+    SortTristate              = bitLShift(1, 27),
+    -- Miscellaneous
+    HighlightHoveredColumn    = bitLShift(1, 28),
+}
+
+ImGuiTableFlags.BordersH = bitOr(ImGuiTableFlags.BordersInnerH, ImGuiTableFlags.BordersOuterH)
+ImGuiTableFlags.BordersV = bitOr(ImGuiTableFlags.BordersInnerV, ImGuiTableFlags.BordersOuterV)
+ImGuiTableFlags.BordersInner = bitOr(ImGuiTableFlags.BordersInnerV, ImGuiTableFlags.BordersInnerH)
+ImGuiTableFlags.BordersOuter = bitOr(ImGuiTableFlags.BordersOuterV, ImGuiTableFlags.BordersOuterH)
+ImGuiTableFlags.Borders = bitOr(ImGuiTableFlags.BordersInner, ImGuiTableFlags.BordersOuter)
+
+ImGuiTableFlags.SizingMask_ = bitOr(ImGuiTableFlags.SizingFixedFit, ImGuiTableFlags.SizingFixedSame, ImGuiTableFlags.SizingStretchProp, ImGuiTableFlags.SizingStretchSame)
+
+--- @enum ImGuiTableColumnFlags
+ImGuiTableColumnFlags = {
+    -- Input configuration flags
+    None                 = 0,
+    Disabled             = bitLShift(1, 0),
+    DefaultHide          = bitLShift(1, 1),
+    DefaultSort          = bitLShift(1, 2),
+    WidthStretch         = bitLShift(1, 3),
+    WidthFixed           = bitLShift(1, 4),
+    NoResize             = bitLShift(1, 5),
+    NoReorder            = bitLShift(1, 6),
+    NoHide               = bitLShift(1, 7),
+    NoClip               = bitLShift(1, 8),
+    NoSort               = bitLShift(1, 9),
+    NoSortAscending      = bitLShift(1, 10),
+    NoSortDescending     = bitLShift(1, 11),
+    NoHeaderLabel        = bitLShift(1, 12),
+    NoHeaderWidth        = bitLShift(1, 13),
+    PreferSortAscending  = bitLShift(1, 14),
+    PreferSortDescending = bitLShift(1, 15),
+    IndentEnable         = bitLShift(1, 16),
+    IndentDisable        = bitLShift(1, 17),
+    AngledHeader         = bitLShift(1, 18),
+
+    -- Output status flags, read-only via TableGetColumnFlags()
+    IsEnabled            = bitLShift(1, 24),
+    IsVisible            = bitLShift(1, 25),
+    IsSorted             = bitLShift(1, 26),
+    IsHovered            = bitLShift(1, 27),
+
+    NoDirectResize_      = bitLShift(1, 30),
+}
+
+ImGuiTableColumnFlags.WidthMask_ = bitOr(ImGuiTableColumnFlags.WidthStretch, ImGuiTableColumnFlags.WidthFixed)
+ImGuiTableColumnFlags.IndentMask_ = bitOr(ImGuiTableColumnFlags.IndentEnable, ImGuiTableColumnFlags.IndentDisable)
+ImGuiTableColumnFlags.StatusMask_ = bitOr(ImGuiTableColumnFlags.IsEnabled, ImGuiTableColumnFlags.IsVisible, ImGuiTableColumnFlags.IsSorted, ImGuiTableColumnFlags.IsHovered)
+
+--- @enum ImGuiTableRowFlags
+ImGuiTableRowFlags = {
+    None    = 0,
+    Headers = bitLShift(1, 0),
+}
+
+--- @enum ImGuiTableBgTarget
+ImGuiTableBgTarget = {
+    None   = 0,
+    RowBg0 = 1,
+    RowBg1 = 2,
+    CellBg = 3,
+}
+
+--- @class (exact) ImGuiTableSortSpecs
+--- @field Specs      ImGuiTableColumnSortSpecs[]?
+--- @field SpecsCount int
+--- @field SpecsDirty bool
+
+--- @return ImGuiTableSortSpecs
+function ImGuiTableSortSpecs()
+    return {
+        Specs      = nil,
+        SpecsCount = 0,
+        SpecsDirty = false,
+    }
+end
+
+--- @class (exact) ImGuiTableColumnSortSpecs
+--- @field ColumnUserID  ImGuiID
+--- @field ColumnIndex   ImS16
+--- @field SortOrder     ImS16
+--- @field SortDirection ImGuiSortDirection
+
+--- @return ImGuiTableColumnSortSpecs
+function ImGuiTableColumnSortSpecs()
+    return {
+        ColumnUserID  = 0,
+        ColumnIndex   = 0,
+        SortOrder     = 0,
+        SortDirection = ImGuiSortDirection.None,
+    }
+end

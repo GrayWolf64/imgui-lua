@@ -18,6 +18,7 @@ local t_sort = table.sort
 IMGUI_PAYLOAD_TYPE_WINDOW = "_IMWINDOW"
 
 --- @alias ImGuiTableColumnIdx ImS16
+--- @alias ImGuiTableDrawChannelIdx ImU16
 
 -- TODO: Implement actual ImString type
 --- @alias ImString char[]|string
@@ -2576,7 +2577,219 @@ function ImGuiTabBar()
     }
 end
 
+IM_COL32_DISABLE = IM_COL32(0, 0, 0, 1)
+IMGUI_TABLE_MAX_COLUMNS = 512
+
+--- @class (exact) ImGuiTableColumn
+--- @field Flags                      ImGuiTableColumnFlags
+--- @field WidthGiven                 float
+--- @field MinX                       float
+--- @field MaxX                       float
+--- @field WidthRequest               float
+--- @field WidthAuto                  float
+--- @field WidthMax                   float
+--- @field StretchWeight              float
+--- @field InitStretchWeightOrWidth   float
+--- @field ClipRect                   ImRect
+--- @field ID                         ImGuiID
+--- @field UserData                   ImGuiID
+--- @field WorkMinX                   float
+--- @field WorkMaxX                   float
+--- @field ItemWidth                  float
+--- @field ContentMaxXFrozen          float
+--- @field ContentMaxXUnfrozen        float
+--- @field ContentMaxXHeadersUsed     float
+--- @field ContentMaxXHeadersIdeal    float
+--- @field NameOffset                 ImS16
+--- @field DisplayOrder               ImGuiTableColumnIdx
+--- @field IndexWithinEnabledSet      ImGuiTableColumnIdx
+--- @field PrevEnabledColumn          ImGuiTableColumnIdx
+--- @field NextEnabledColumn          ImGuiTableColumnIdx
+--- @field SortOrder                  ImGuiTableColumnIdx
+--- @field DrawChannelCurrent         ImGuiTableDrawChannelIdx
+--- @field DrawChannelFrozen          ImGuiTableDrawChannelIdx
+--- @field DrawChannelUnfrozen        ImGuiTableDrawChannelIdx
+--- @field IsEnabled                  bool
+--- @field IsUserEnabled              bool
+--- @field IsUserEnabledNextFrame     bool
+--- @field IsVisibleX                 bool
+--- @field IsVisibleY                 bool
+--- @field IsRequestOutput            bool
+--- @field IsSkipItems                bool
+--- @field IsPreserveWidthAuto        bool
+--- @field IsJustCreated              bool
+--- @field IsLoadedSettings           bool
+--- @field IsNeedReconcileSrc         bool
+--- @field IsNeedReconcileDst         bool
+--- @field NavLayerCurrent            ImS8
+--- @field AutoFitQueue               ImU8
+--- @field CannotSkipItemsQueue       ImU8
+--- @field SortDirection              ImU8
+--- @field SortDirectionsAvailCount   ImU8
+--- @field SortDirectionsAvailMask    ImU8
+--- @field SortDirectionsAvailList    ImU8
+
+--- @return ImGuiTableColumn
+--- @nodiscard
+function ImGuiTableColumn()
+    return {
+        Flags                    = 0,
+        WidthGiven               = 0.0,
+        MinX                     = 0.0,
+        MaxX                     = 0.0,
+        WidthRequest             = -1.0,
+        WidthAuto                = 0.0,
+        WidthMax                 = 0.0,
+        StretchWeight            = -1.0,
+        InitStretchWeightOrWidth = 0.0,
+        ClipRect                 = ImRect(),
+        ID                       = 0,
+        UserData                 = 0,
+        WorkMinX                 = 0.0,
+        WorkMaxX                 = 0.0,
+        ItemWidth                = 0.0,
+        ContentMaxXFrozen        = 0.0,
+        ContentMaxXUnfrozen      = 0.0,
+        ContentMaxXHeadersUsed   = 0.0,
+        ContentMaxXHeadersIdeal  = 0.0,
+        NameOffset               = -1,
+        DisplayOrder             = -1,
+        IndexWithinEnabledSet    = -1,
+        PrevEnabledColumn        = -1,
+        NextEnabledColumn        = -1,
+        SortOrder                = -1,
+        DrawChannelCurrent       = 255,
+        DrawChannelFrozen        = 255,
+        DrawChannelUnfrozen      = 255,
+        IsEnabled                = false,
+        IsUserEnabled            = false,
+        IsUserEnabledNextFrame   = false,
+        IsVisibleX               = false,
+        IsVisibleY               = false,
+        IsRequestOutput          = false,
+        IsSkipItems              = false,
+        IsPreserveWidthAuto      = false,
+        IsJustCreated            = true,
+        IsLoadedSettings         = false,
+        IsNeedReconcileSrc       = false,
+        IsNeedReconcileDst       = false,
+        NavLayerCurrent          = 0,
+        AutoFitQueue             = 0,
+        CannotSkipItemsQueue     = 0,
+        SortDirection            = ImGuiSortDirection.None,
+        SortDirectionsAvailCount = 0,
+        SortDirectionsAvailMask  = 0,
+        SortDirectionsAvailList  = 0,
+    }
+end
+
+--- @class (exact) ImGuiTableReconcileColumnData
+--- @field ID                ImGuiID
+--- @field NameOffset        ImS16
+--- @field Flags             ImGuiTableColumnFlags
+--- @field InitWidthOrWeight float
+--- @field UserData          ImGuiID
+--- @field ColumnNewIdx      ImGuiTableColumnIdx
+--- @field ColumnOldIdx      ImGuiTableColumnIdx
+--- @field ColumnOldData     ImGuiTableColumn
+
+--- @return ImGuiTableReconcileColumnData
+--- @nodiscard
+function ImGuiTableReconcileColumnData()
+    return {
+        -- Setup data
+        ID                = 0,
+        NameOffset        = 0,
+        Flags             = 0,
+        InitWidthOrWeight = 0.0,
+        UserData          = 0,
+
+        -- Reconcile data
+        ColumnNewIdx      = 0,
+        ColumnOldIdx      = 0,
+        ColumnOldData     = ImGuiTableColumn(),
+    }
+end
+
+--- @class (exact) ImGuiTableCellData
+--- @field BgColor ImU32
+--- @field Column  ImGuiTableColumnIdx
+
+--- @return ImGuiTableCellData
+--- @nodiscard
+function ImGuiTableCellData()
+    return {
+        BgColor = 0,
+        Column  = 0,
+    }
+end
+
+--- @class (exact) ImGuiTableHeaderData
+--- @field Index     ImGuiTableColumnIdx
+--- @field TextColor ImU32
+--- @field BgColor0  ImU32
+--- @field BgColor1  ImU32
+
+--- @return ImGuiTableHeaderData
+--- @nodiscard
+function ImGuiTableHeaderData()
+    return {
+        Index     = 0,
+        TextColor = 0,
+        BgColor0  = 0,
+        BgColor1  = 0,
+    }
+end
+
+--- @class (exact) ImGuiTableInstanceData
+--- @field TableInstanceID         ImGuiID
+--- @field LastOuterHeight         float
+--- @field LastTopHeadersRowHeight float
+--- @field LastFrozenHeight        float
+--- @field HoveredRowLast          int
+--- @field HoveredRowNext          int
+
+--- @return ImGuiTableInstanceData
+--- @nodiscard
+function ImGuiTableInstanceData()
+    return {
+        TableInstanceID         = 0,
+        LastOuterHeight         = 0.0,
+        LastTopHeadersRowHeight = 0.0,
+        LastFrozenHeight        = 0.0,
+        HoveredRowLast          = -1,
+        HoveredRowNext          = -1,
+    }
+end
+
 --- @class ImGuiTable
+
+--- @class (exact) ImGuiTableColumnSettings
+--- @field WidthOrWeight float
+--- @field ID            ImGuiID
+--- @field Index         ImGuiTableColumnIdx
+--- @field DisplayOrder  ImGuiTableColumnIdx
+--- @field SortOrder     ImGuiTableColumnIdx
+--- @field SortDirection ImU8
+--- @field IsEnabled     ImS8
+--- @field IsStretch     ImU8
+--- @field IsLoaded      bool
+
+--- @return ImGuiTableColumnSettings
+--- @nodiscard
+function ImGuiTableColumnSettings()
+    return {
+        WidthOrWeight = 0.0,
+        ID            = 0,
+        Index         = -1,
+        DisplayOrder  = -1,
+        SortOrder     = -1,
+        SortDirection = ImGuiSortDirection.None,
+        IsEnabled     = -1,
+        IsStretch     = 0,
+        IsLoaded      = false,
+    }
+end
 
 --- @class ImGuiWindowSettings
 --- @field ID           int     # Window ID
