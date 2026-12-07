@@ -171,6 +171,60 @@ function ImGui.TableInitColumnDefaults(tbl, column, column_n, init_mask)
     end
 end
 
+--- @return int
+function ImGui.TableGetColumnCount()
+    local g = GImGui
+    local tbl = g.CurrentTable
+    return tbl and tbl.ColumnsCount or 0
+end
+
+--- @param column_n int # 1-based, negative for current column
+--- @param enabled  bool
+function ImGui.TableSetColumnEnabled(column_n, enabled)
+    local g = GImGui
+    local tbl = g.CurrentTable
+    IM_ASSERT_USER_ERROR_RET(tbl ~= nil, "Call should only be done while in BeginTable() scope!")
+    IM_ASSERT(bit.band(tbl.Flags, ImGuiTableFlags.Hideable) ~= 0)
+    if column_n < 0 then
+        column_n = tbl.CurrentColumn
+    end
+    IM_ASSERT(column_n >= 1 and column_n <= tbl.ColumnsCount)
+    local column = tbl.Columns[column_n]
+    column.IsUserEnabledNextFrame = enabled
+end
+
+-- We allow querying for an extra column in order to poll the IsHovered state of the right-most section
+--- @param column_n? int # 1-based, negative for current column
+--- @return ImGuiTableColumnFlags
+function ImGui.TableGetColumnFlags(column_n)
+    if column_n == nil then column_n = -1 end
+    local g = GImGui
+    local tbl = g.CurrentTable
+    if not tbl then
+        return ImGuiTableColumnFlags.None
+    end
+    if column_n < 0 then
+        column_n = tbl.CurrentColumn
+    end
+    if column_n == tbl.ColumnsCount + 1 then
+        return tbl.HoveredColumnBody == column_n and ImGuiTableColumnFlags.IsHovered or ImGuiTableColumnFlags.None
+    end
+    return tbl.Columns[column_n].Flags
+end
+
+-- Return the cell rectangle based on currently known height
+--- @param tbl      ImGuiTable
+--- @param column_n int # 1-based
+--- @return ImRect
+function ImGui.TableGetCellBgRect(tbl, column_n)
+    local column = tbl.Columns[column_n]
+    local x1 = column.MinX
+    local x2 = column.MaxX
+    x1 = ImMax(x1, tbl.WorkRect.Min.x)
+    x2 = ImMin(x2, tbl.WorkRect.Max.x)
+    return ImRect(x1, tbl.RowPosY1, x2, tbl.RowPosY2)
+end
+
 -- Return the resizing ID for the right-side of the given column
 --- @param tbl          ImGuiTable
 --- @param column_n     int # 1-based
@@ -183,8 +237,75 @@ function ImGui.TableGetColumnResizeID(tbl, column_n, instance_no)
     return ImU32(instance_id + column_n)
 end
 
+--- @return int
+function ImGui.TableGetHoveredColumn()
+    local g = GImGui
+    local tbl = g.CurrentTable
+    if not tbl then
+        return -1
+    end
+    return tbl.HoveredColumnBody
+end
+
+-- Unlike TableGetHoveredColumn(), this has a one frame latency in updating the value
+--- @return int
+function ImGui.TableGetHoveredRow()
+    local g = GImGui
+    local tbl = g.CurrentTable
+    if not tbl then
+        return -1
+    end
+    local table_instance = ImGui.TableGetInstanceData(tbl, tbl.InstanceCurrent)
+    return table_instance.HoveredRowLast
+end
+
+--- @return int
+function ImGui.TableGetRowIndex()
+    local g = GImGui
+    local tbl = g.CurrentTable
+    if not tbl then
+        return 0
+    end
+    return tbl.CurrentRow
+end
+
+--- @return int
+function ImGui.TableGetColumnIndex()
+    local g = GImGui
+    local tbl = g.CurrentTable
+    if not tbl then
+        return 0
+    end
+    return tbl.CurrentColumn
+end
+
 function ImGui.TableNextColumn()
     -- TODO:
+end
+
+--- @param tbl      ImGuiTable
+--- @param column_n int # 1-based
+--- @return float
+function ImGui.TableCalcMaxColumnWidth(tbl, column_n)
+    local column = tbl.Columns[column_n]
+    local max_width = FLT_MAX
+    local min_column_distance = tbl.MinColumnWidth + tbl.CellPaddingX * 2.0 + tbl.CellSpacingX1 + tbl.CellSpacingX2
+    if bit.band(tbl.Flags, ImGuiTableFlags.ScrollX) ~= 0 then
+        -- Frozen columns can't reach beyond visible width else scrolling will naturally break
+        -- (we use DisplayOrder as within a set of multiple frozen column reordering is possible)
+        if column.DisplayOrder <= tbl.FreezeColumnsRequest then
+            max_width = (tbl.InnerClipRect.Max.x - (tbl.FreezeColumnsRequest - column.DisplayOrder + 1) * min_column_distance) - column.MinX
+            max_width = max_width - tbl.OuterPaddingX - tbl.CellPaddingX - tbl.CellSpacingX2
+        end
+    elseif bit.band(tbl.Flags, ImGuiTableFlags.NoKeepColumnsVisible) == 0 then
+        -- If horizontal scrolling is disabled, we apply a final lossless shrinking of columns in order to make
+        -- sure they are all visible
+        max_width = tbl.WorkRect.Max.x - (tbl.ColumnsEnabledCount - column.IndexWithinEnabledSet) * min_column_distance - column.MinX
+        max_width = max_width - tbl.CellSpacingX2
+        max_width = max_width - tbl.CellPaddingX * 2.0
+        max_width = max_width - tbl.OuterPaddingX
+    end
+    return max_width
 end
 
 -- Note this is meant to be stored in column.WidthAuto, please generally use the WidthAuto field
@@ -207,6 +328,117 @@ function ImGui.TableGetColumnWidthAuto(tbl, column)
     end
 
     return ImMax(width_auto, tbl.MinColumnWidth)
+end
+
+--- @param column_n int # 1-based
+--- @param width    float
+function ImGui.TableSetColumnWidth(column_n, width)
+    local g = GImGui
+    local tbl = g.CurrentTable
+    IM_ASSERT(tbl ~= nil and tbl.IsLayoutLocked == false)
+    IM_ASSERT(column_n >= 1 and column_n <= tbl.ColumnsCount)
+    local column_0 = tbl.Columns[column_n]
+    local column_0_width = width
+
+    -- Apply constraints early
+    -- Compare both requested and actual given width to avoid overwriting requested width when column is stuck (minimum size, bounded)
+    IM_ASSERT(tbl.MinColumnWidth > 0.0)
+    local min_width = tbl.MinColumnWidth
+    local max_width = ImMax(min_width, column_0.WidthMax)
+    column_0_width = ImClamp(column_0_width, min_width, max_width)
+    if column_0.WidthGiven == column_0_width or column_0.WidthRequest == column_0_width then
+        return
+    end
+
+    local column_1 = column_0.NextEnabledColumn ~= -1 and tbl.Columns[column_0.NextEnabledColumn] or nil
+
+    -- If we have all Fixed columns OR resizing a Fixed column that doesn't come after a Stretch one, we can do an offsetting resize
+    -- This is the preferred resize path
+    if bit.band(column_0.Flags, ImGuiTableColumnFlags.WidthFixed) ~= 0 then
+        if not column_1 or tbl.LeftMostStretchedColumn == -1 or tbl.Columns[tbl.LeftMostStretchedColumn].DisplayOrder >= column_0.DisplayOrder then
+            column_0.WidthRequest = column_0_width
+            tbl.IsSettingsDirty = true
+            return
+        end
+    end
+
+    -- We can also use previous column if there's no next one (this is used when doing an auto-fit on the right-most stretch column)
+    if column_1 == nil then
+        column_1 = column_0.PrevEnabledColumn ~= -1 and tbl.Columns[column_0.PrevEnabledColumn] or nil
+    end
+    if column_1 == nil then
+        return
+    end
+
+    -- Resizing from right-side of a Stretch column before a Fixed column forward sizing to left-side of fixed column
+    -- (old_a + old_b == new_a + new_b) --> (new_a == old_a + old_b - new_b)
+    local column_1_width = ImMax(column_1.WidthRequest - (column_0_width - column_0.WidthRequest), min_width)
+    column_0_width = column_0.WidthRequest + column_1.WidthRequest - column_1_width
+    IM_ASSERT(column_0_width > 0.0 and column_1_width > 0.0)
+    column_0.WidthRequest = column_0_width
+    column_1.WidthRequest = column_1_width
+    if bit.band(bit.bor(column_0.Flags, column_1.Flags), ImGuiTableColumnFlags.WidthStretch) ~= 0 then
+        ImGui.TableUpdateColumnsWeightFromWidth(tbl)
+    end
+    tbl.IsSettingsDirty = true
+end
+
+-- Disable clipping then auto-fit, will take 2 frames
+-- (we don't take a shortcut for unclipped columns to reduce inconsistencies when e.g. resizing multiple columns)
+--- @param tbl      ImGuiTable
+--- @param column_n int # 1-based
+function ImGui.TableSetColumnWidthAutoSingle(tbl, column_n)
+    -- Single auto width uses auto-fit
+    local column = tbl.Columns[column_n]
+    if not column.IsEnabled then
+        return
+    end
+    column.CannotSkipItemsQueue = bit.lshift(1, 0)
+    tbl.AutoFitSingleColumn = column_n
+end
+
+--- @param tbl ImGuiTable
+function ImGui.TableSetColumnWidthAutoAll(tbl)
+    for column_n = 1, tbl.ColumnsCount do
+        local column = tbl.Columns[column_n]
+        if not column.IsEnabled and bit.band(column.Flags, ImGuiTableColumnFlags.WidthStretch) == 0 then
+            goto __CONTINUE__
+        end
+        column.CannotSkipItemsQueue = bit.lshift(1, 0)
+        column.AutoFitQueue = bit.lshift(1, 1)
+        :: __CONTINUE__ ::
+    end
+end
+
+--- @param tbl ImGuiTable
+function ImGui.TableUpdateColumnsWeightFromWidth(tbl)
+    IM_ASSERT(tbl.LeftMostStretchedColumn ~= -1 and tbl.RightMostStretchedColumn ~= -1)
+
+    -- Measure existing quantities
+    local visible_weight = 0.0
+    local visible_width = 0.0
+    for column_n = 1, tbl.ColumnsCount do
+        local column = tbl.Columns[column_n]
+        if not column.IsEnabled or bit.band(column.Flags, ImGuiTableColumnFlags.WidthStretch) == 0 then
+            goto __CONTINUE__
+        end
+        IM_ASSERT(column.StretchWeight > 0.0)
+        visible_weight = visible_weight + column.StretchWeight
+        visible_width = visible_width + column.WidthRequest
+        :: __CONTINUE__ ::
+    end
+    IM_ASSERT(visible_weight > 0.0 and visible_width > 0.0)
+
+    -- Apply new weights
+    for column_n = 1, tbl.ColumnsCount do
+        local column = tbl.Columns[column_n]
+        if not column.IsEnabled or bit.band(column.Flags, ImGuiTableColumnFlags.WidthStretch) == 0 then
+            goto __CONTINUE__
+        end
+        column.StretchWeight = (column.WidthRequest / visible_width) * visible_weight
+        IM_ASSERT(column.StretchWeight > 0.0)
+        :: __CONTINUE__ ::
+    end
 end
 
 function ImGui.TablePushBackgroundChannel()

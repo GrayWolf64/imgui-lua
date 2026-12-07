@@ -947,13 +947,6 @@ function ImGui.UpdateCurrentFontSize(restore_font_size_after_scaling)
 
     g.Style.FontSizeBase = g.FontSizeBase
 
-    -- if (window ~= nil and window.SkipItems) then
-    --     local table = g.CurrentTable
-    --     if (table == nil or (table.CurrentColumn ~= -1 and table.Columns[table.CurrentColumn].IsSkipItems == false)) then
-    --         return
-    --     end
-    -- end
-
     local final_size = (restore_font_size_after_scaling > 0.0) and restore_font_size_after_scaling or 0.0
     if final_size == 0.0 then
         final_size = g.FontSizeBase
@@ -971,9 +964,18 @@ function ImGui.UpdateCurrentFontSize(restore_font_size_after_scaling)
         g.Font.CurrentRasterizerDensity = g.CurrentPixelDensity
     end
     g.FontSize = final_size
+    g.DrawListSharedData.FontSize = g.FontSize
+
+    if window ~= nil and window.SkipItems then
+        local tbl = g.CurrentTable
+        local allow_early_out = tbl == nil or (tbl.CurrentColumn ~= -1 and tbl.Columns[tbl.CurrentColumn].IsSkipItems == false)
+        if allow_early_out then
+            return
+        end
+    end
+
     g.FontBaked = (g.Font ~= nil and window ~= nil) and g.Font:GetFontBaked(final_size) or nil
     g.FontBakedScale = (g.FontBaked ~= nil) and (g.FontSize / g.FontBaked.Size) or 0.0
-    g.DrawListSharedData.FontSize = g.FontSize
     g.DrawListSharedData.FontScale = g.FontBakedScale
 end
 
@@ -7987,17 +7989,17 @@ local function ImGuiListClipper_SeekCursorAndSetupPrevLine(clipper, pos_y, line_
         columns.LineMinY = window.DC.CursorPos.y
     end
 
-    local table = g.CurrentTable
-    if table ~= nil then
-        if table.IsInsideRow then
-            ImGui.TableEndRow(table)
+    local tbl = g.CurrentTable
+    if tbl ~= nil then
+        if tbl.IsInsideRow then
+            ImGui.TableEndRow(tbl)
         end
         local row_increase = ImTrunc(off_y / line_height + 0.5)
         if row_increase > 0 and bit.band(clipper.Flags, ImGuiListClipperFlags.NoSetTableRowCounters) == 0 then
-            table.CurrentRow = table.CurrentRow + row_increase
-            table.RowBgColorCounter = table.RowBgColorCounter + row_increase
+            tbl.CurrentRow = tbl.CurrentRow + row_increase
+            tbl.RowBgColorCounter = tbl.RowBgColorCounter + row_increase
         end
-        table.RowPosY2 = window.DC.CursorPos.y
+        tbl.RowPosY2 = window.DC.CursorPos.y
     end
 end
 
@@ -8012,9 +8014,9 @@ function IMGUI_LIST_CLIPPER:Begin(items_count, items_height)
     local window = g.CurrentWindow
     IMGUI_DEBUG_LOG_CLIPPER("Clipper: Begin(%d,%.2f) in '%s'\n", items_count, items_height, window.Name)
 
-    local table = g.CurrentTable
-    if table ~= nil and table.IsInsideRow then
-        ImGui.TableEndRow(table)
+    local tbl = g.CurrentTable
+    if tbl ~= nil and tbl.IsInsideRow then
+        ImGui.TableEndRow(tbl)
     end
 
     self.StartPosY = window.DC.CursorPos.y
@@ -8089,16 +8091,16 @@ local function ImGuiListClipper_StepInternal(clipper)
     local data = clipper.TempData
     IM_ASSERT(data ~= nil, "Called ImGuiListClipper.Step() too many times, or before ImGuiListClipper.Begin()?")
 
-    local table = g.CurrentTable
-    if table ~= nil and table.IsInsideRow then
-        ImGui.TableEndRow(table)
+    local tbl = g.CurrentTable
+    if tbl ~= nil and tbl.IsInsideRow then
+        ImGui.TableEndRow(tbl)
     end
 
     if clipper.ItemsCount == 0 or GetSkipItemForListClipping() then
         return false
     end
 
-    if data.StepNo == 0 and table ~= nil and not table.IsUnfrozenRows then
+    if data.StepNo == 0 and tbl ~= nil and not tbl.IsUnfrozenRows then
         clipper.DisplayStart = data.ItemsFrozen + 1
         clipper.DisplayEnd = ImMin(data.ItemsFrozen + 2, clipper.ItemsCount + 1)
         if clipper.DisplayStart < clipper.DisplayEnd then
@@ -8136,8 +8138,8 @@ local function ImGuiListClipper_StepInternal(clipper)
             IM_ASSERT_USER_ERROR(clipper.ItemsHeight > 0.0, "ImGuiListClipper: Failed to calculate item height! First item hasn't been submitted by user code, or has not moved the cursor vertically!")
             return false
         end
-        if table ~= nil then
-            IM_ASSERT(table.RowPosY1 == clipper.StartPosY and table.RowPosY2 == window.DC.CursorPos.y)
+        if tbl ~= nil then
+            IM_ASSERT(tbl.RowPosY1 == clipper.StartPosY and tbl.RowPosY2 == window.DC.CursorPos.y)
         end
         calc_clipping = true
     end
