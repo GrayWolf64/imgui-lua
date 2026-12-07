@@ -820,6 +820,36 @@ function IM_BITARRAY_CLEARBIT(_ARRAY, _N)
     _ARRAY[idx] = bitAnd(_ARRAY[idx], bitNot(bitLShift(1, bitAnd(_N, 31))))
 end
 
+--- @param bitcount int
+--- @return size_t
+function ImBitArrayGetStorageSizeInBytes(bitcount)
+    return bitLShift(bitRShift(bitcount + 31, 5), 2)
+end
+
+--- @param arr      ImU32[]
+--- @param bitcount int
+function ImBitArrayClearAllBits(arr, bitcount)
+    for i = 1, bitRShift(bitcount + 31, 5) do
+        arr[i] = 0
+    end
+end
+
+--- @param arr ImU32[]
+--- @param n   int # 0-based
+--- @return bool
+function ImBitArrayTestBit(arr, n)
+    local mask = bitLShift(1, bitAnd(n, 31))
+    return bitAnd(arr[bitRShift(n, 5) + 1], mask) ~= 0
+end
+
+--- @param arr ImU32[]
+--- @param n   int # 0-based
+function ImBitArrayClearBit(arr, n)
+    local mask = bitLShift(1, bitAnd(n, 31))
+    local idx = bitRShift(n, 5) + 1
+    arr[idx] = bitAnd(arr[idx], bitNot(mask))
+end
+
 --- @param arr ImU32[]
 --- @param n   int # 0-based
 function ImBitArraySetBit(arr, n)
@@ -827,6 +857,29 @@ function ImBitArraySetBit(arr, n)
     local idx = bitRShift(n, 5) + 1
     arr[idx] = bitOr(arr[idx], mask)
 end
+
+-- Works on range [n..n2)
+--- @param arr ImU32[]
+--- @param n   int # 0-based
+--- @param n2  int # exclusive
+function ImBitArraySetBitRange(arr, n, n2)
+    n2 = n2 - 1
+    while n <= n2 do
+        local a_mod = bitAnd(n, 31)
+        local b_mod = (n2 > bitOr(n, 31) and 31 or bitAnd(n2, 31)) + 1
+        -- LUA: handle the 32-bit endpoint explicitly because LuaJIT shifts wrap modulo 32
+        local mask_hi = -1
+        if b_mod < 32 then
+            mask_hi = bitLShift(1, b_mod) - 1
+        end
+        local mask = bitAnd(mask_hi, bitNot(bitLShift(1, a_mod) - 1))
+        local idx = bitRShift(n, 5) + 1
+        arr[idx] = bitOr(arr[idx], mask)
+        n = bitAnd(n + 32, bitNot(31))
+    end
+end
+
+--- @alias ImBitArrayPtr ImU32[]
 
 --- @alias ImBitArrayForNamedKeys ImBitArray
 
@@ -862,6 +915,23 @@ function IM_BITARRAY:SetBit(n)
     ImBitArraySetBit(self.Data, n)
 end
 
+--- @param n int # 0-based
+function IM_BITARRAY:ClearBit(n)
+    n = n + self._Offset
+    IM_ASSERT(n >= 0 and n < self._BitCount)
+    ImBitArrayClearBit(self.Data, n)
+end
+
+-- Works on range [n..n2)
+--- @param n  int # 0-based
+--- @param n2 int # exclusive
+function IM_BITARRAY:SetBitRange(n, n2)
+    n = n + self._Offset
+    n2 = n2 + self._Offset
+    IM_ASSERT(n >= 0 and n < self._BitCount and n2 > n and n2 <= self._BitCount)
+    ImBitArraySetBitRange(self.Data, n, n2)
+end
+
 --- @param BITCOUNT int
 --- @param OFFSET?  int
 --- @return ImBitArray
@@ -870,6 +940,48 @@ function ImBitArray(BITCOUNT, OFFSET)
     local this = setmetatable({ Data = {}, _BitCount = BITCOUNT, _Offset = OFFSET }, IM_BITARRAY)
     this:ClearAllBits()
     return this
+end
+
+--- @class (exact) ImBitVector
+--- @field Storage ImVector<ImU32>
+local IM_BITVECTOR = {}
+IM_BITVECTOR.__index = IM_BITVECTOR
+
+--- @param sz int
+function IM_BITVECTOR:Create(sz)
+    self.Storage:resize(bitRShift(sz + 31, 5))
+    for i = 1, self.Storage.Size do
+        self.Storage.Data[i] = 0
+    end
+end
+
+function IM_BITVECTOR:Clear()
+    self.Storage:clear()
+end
+
+--- @param n int # 0-based
+--- @return bool
+function IM_BITVECTOR:TestBit(n)
+    IM_ASSERT(n < bitLShift(self.Storage.Size, 5))
+    return IM_BITARRAY_TESTBIT(self.Storage.Data, n)
+end
+
+--- @param n int # 0-based
+function IM_BITVECTOR:SetBit(n)
+    IM_ASSERT(n < bitLShift(self.Storage.Size, 5))
+    ImBitArraySetBit(self.Storage.Data, n)
+end
+
+--- @param n int # 0-based
+function IM_BITVECTOR:ClearBit(n)
+    IM_ASSERT(n < bitLShift(self.Storage.Size, 5))
+    ImBitArrayClearBit(self.Storage.Data, n)
+end
+
+--- @return ImBitVector
+--- @nodiscard
+function ImBitVector()
+    return setmetatable({ Storage = ImVector() }, IM_BITVECTOR)
 end
 
 function IM_DRAW_LIST:PathClear() self._Path:clear() end
@@ -2789,6 +2901,23 @@ function ImGuiTableColumnSettings()
         IsStretch     = 0,
         IsLoaded      = false,
     }
+end
+
+--- @param tbl         ImGuiTable
+--- @param instance_no int # 0-based
+--- @return ImGuiTableInstanceData
+function ImGui.TableGetInstanceData(tbl, instance_no)
+    if instance_no == 0 then
+        return tbl.InstanceDataFirst
+    end
+    return tbl.InstanceDataExtra.Data[instance_no]
+end
+
+--- @param tbl         ImGuiTable
+--- @param instance_no int # 0-based
+--- @return ImGuiID
+function ImGui.TableGetInstanceID(tbl, instance_no)
+    return ImGui.TableGetInstanceData(tbl, instance_no).TableInstanceID
 end
 
 --- @class ImGuiWindowSettings
