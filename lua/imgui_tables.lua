@@ -2495,6 +2495,20 @@ function ImGui.TableMergeDrawChannels(tbl)
     end
 end
 
+--- @return ImGuiTableSortSpecs?
+function ImGui.TableGetSortSpecs()
+    local g = GImGui
+    local tbl = g.CurrentTable
+    if tbl == nil or bit.band(tbl.Flags, ImGuiTableFlags.Sortable) == 0 then
+        return nil
+    end
+    if not tbl.IsLayoutLocked then
+        ImGui.TableUpdateLayout(tbl)
+    end
+    ImGui.TableSortSpecsBuild(tbl)
+    return tbl.SortSpecs
+end
+
 --- @param column ImGuiTableColumn
 --- @param n int
 --- @return ImGuiSortDirection
@@ -2721,6 +2735,309 @@ function ImGui.TableGetHeaderAngledMaxLabelWidth()
         end
     end
     return width + g.Style.CellPadding.y * 2.0 -- Swap padding
+end
+
+function ImGui.TableHeadersRow()
+    local g = GImGui
+    local tbl = g.CurrentTable
+    IM_ASSERT_USER_ERROR_RET(tbl ~= nil, "Call should only be done while in BeginTable() scope!")
+    if not tbl.IsLayoutLocked then
+        ImGui.TableUpdateLayout(tbl)
+    end
+
+    local row_height = ImGui.TableGetHeaderRowHeight()
+    ImGui.TableNextRow(ImGuiTableRowFlags.Headers, row_height)
+    local row_y1 = ImGui.GetCursorScreenPos().y
+    if tbl.HostSkipItems then
+        return
+    end
+
+    local columns_count = ImGui.TableGetColumnCount()
+    for column_n = 1, columns_count do
+        if not ImGui.TableSetColumnIndex(column_n) and tbl.LastHeldHeaderColumn ~= column_n then
+            goto __CONTINUE__
+        end
+        local name = bit.band(ImGui.TableGetColumnFlags(column_n), ImGuiTableColumnFlags.NoHeaderLabel) ~= 0 and "" or ImGui.TableGetColumnName(column_n)
+        ImGui.PushID(column_n)
+        ImGui.TableHeader(name)
+        ImGui.PopID()
+        :: __CONTINUE__ ::
+    end
+
+    local mouse_pos = ImGui.GetMousePos()
+    if ImGui.IsMouseReleased(1) and ImGui.TableGetHoveredColumn() == columns_count + 1 then
+        if mouse_pos.y >= row_y1 and mouse_pos.y < row_y1 + row_height then
+            ImGui.TableOpenContextMenu(columns_count + 1)
+        end
+    end
+end
+
+--- @param label? string
+function ImGui.TableHeader(label)
+    local g = GImGui
+    local window = g.CurrentWindow
+    if window.SkipItems then
+        return
+    end
+    local tbl = g.CurrentTable
+    IM_ASSERT_USER_ERROR_RET(tbl ~= nil, "Call should only be done while in BeginTable() scope!")
+    IM_ASSERT(tbl.CurrentColumn ~= -1)
+    local column_n = tbl.CurrentColumn
+    local column = tbl.Columns[column_n]
+
+    if label == nil then label = "" end
+    local label_end = ImGui.FindRenderedTextEnd(label)
+    local label_size = ImGui.CalcTextSize(label, label_end, false)
+    local label_pos = ImVec2()
+    ImVec2_Copy(label_pos, window.DC.CursorPos)
+    local cell_r = ImGui.TableGetCellBgRect(tbl, column_n)
+    local label_height = ImMax(label_size.y, tbl.RowMinHeight - tbl.RowCellPaddingY * 2.0)
+
+    local w_arrow, w_sort_text = 0.0, 0.0
+    local sort_arrow = false
+    local sort_order_suf = ""
+    local ARROW_SCALE = 0.65
+    if bit.band(tbl.Flags, ImGuiTableFlags.Sortable) ~= 0 and bit.band(column.Flags, ImGuiTableColumnFlags.NoSort) == 0 then
+        w_arrow = math.floor(g.FontSize * ARROW_SCALE + g.Style.FramePadding.x)
+        if column.SortOrder ~= -1 then
+            sort_arrow = true
+        end
+        if column.SortOrder > 0 then
+            sort_order_suf = ImFormatString("%d", column.SortOrder + 1)
+            w_sort_text = g.Style.ItemInnerSpacing.x + ImGui.CalcTextSize(sort_order_suf).x
+        end
+    end
+
+    local max_pos_x = label_pos.x + label_size.x + w_sort_text + w_arrow
+    column.ContentMaxXHeadersUsed = ImMax(column.ContentMaxXHeadersUsed, sort_arrow and cell_r.Max.x or ImMin(max_pos_x, cell_r.Max.x))
+    column.ContentMaxXHeadersIdeal = ImMax(column.ContentMaxXHeadersIdeal, max_pos_x)
+
+    local id = window:GetID(label)
+    local bb = ImRect(cell_r.Min.x, cell_r.Min.y, cell_r.Max.x, ImMax(cell_r.Max.y, cell_r.Min.y + label_height + g.Style.CellPadding.y * 2.0))
+    ImGui.ItemSize(ImVec2(0.0, label_height))
+    if not ImGui.ItemAdd(bb, id) then
+        return
+    end
+
+    local highlight = tbl.HighlightColumnHeader == column_n
+    local pressed, hovered, held = ImGui.ButtonBehavior(bb, id, ImGuiButtonFlags.AllowOverlap)
+    if held or hovered or highlight then
+        local col = ImGui.GetColorU32(held and ImGuiCol.HeaderActive or hovered and ImGuiCol.HeaderHovered or ImGuiCol.Header)
+        ImGui.TableSetBgColor(ImGuiTableBgTarget.CellBg, col, tbl.CurrentColumn)
+    elseif bit.band(tbl.RowFlags, ImGuiTableRowFlags.Headers) == 0 then
+        ImGui.TableSetBgColor(ImGuiTableBgTarget.CellBg, ImGui.GetColorU32(ImGuiCol.TableHeaderBg), tbl.CurrentColumn)
+    end
+    ImGui.RenderNavCursor(bb, id, ImGuiNavRenderCursorFlags.Compact, 0.0)
+    if held then
+        tbl.HeldHeaderColumn = column_n
+    end
+    window.DC.CursorPos.y = window.DC.CursorPos.y - g.Style.ItemSpacing.y * 0.5
+
+    if held and bit.band(tbl.Flags, ImGuiTableFlags.Reorderable) ~= 0 and ImGui.IsMouseDragging(0) and not g.DragDropActive then
+        tbl.InstanceInteracted = tbl.InstanceCurrent
+        if g.IO.MouseDelta.x < 0.0 and g.IO.MousePos.x < cell_r.Min.x then
+            if column.PrevEnabledColumn ~= -1 then
+                local prev_column = tbl.Columns[column.PrevEnabledColumn]
+                ImGui.TableQueueSetColumnDisplayOrder(tbl, column_n, prev_column.DisplayOrder)
+            end
+        end
+        if g.IO.MouseDelta.x > 0.0 and g.IO.MousePos.x > cell_r.Max.x then
+            if column.NextEnabledColumn ~= -1 then
+                local next_column = tbl.Columns[column.NextEnabledColumn]
+                ImGui.TableQueueSetColumnDisplayOrder(tbl, column_n, next_column.DisplayOrder)
+            end
+        end
+    end
+
+    local ellipsis_max = ImMax(cell_r.Max.x - (sort_arrow and (w_arrow + w_sort_text) or 0.0), label_pos.x)
+    if bit.band(tbl.Flags, ImGuiTableFlags.Sortable) ~= 0 and bit.band(column.Flags, ImGuiTableColumnFlags.NoSort) == 0 then
+        if column.SortOrder ~= -1 then
+            local x = ImMax(cell_r.Min.x, cell_r.Max.x - w_arrow - w_sort_text)
+            local y = label_pos.y
+            if column.SortOrder > 0 then
+                ImGui.PushStyleColor(ImGuiCol.Text, ImGui.GetColorU32(ImGuiCol.Text, 0.70))
+                ImGui.RenderText(ImVec2(x + g.Style.ItemInnerSpacing.x, y), sort_order_suf)
+                ImGui.PopStyleColor()
+                x = x + w_sort_text
+            end
+            ImGui.RenderArrow(window.DrawList, ImVec2(x + g.FontSize * (1.0 - ARROW_SCALE) * 0.5, y), ImGui.GetColorU32(ImGuiCol.Text), column.SortDirection == ImGuiSortDirection.Ascending and ImGuiDir.Up or ImGuiDir.Down, ARROW_SCALE)
+        end
+        if pressed and tbl.ReorderColumn ~= column_n then
+            local sort_direction = ImGui.TableGetColumnNextSortDirection(column)
+            ImGui.TableSetColumnSortDirection(column_n, sort_direction, g.IO.KeyShift)
+        end
+    end
+
+    ImGui.RenderTextEllipsis(window.DrawList, label_pos, ImVec2(ellipsis_max, bb.Max.y), ellipsis_max, label, label_end, label_size)
+    local text_clipped = label_size.x > ellipsis_max - label_pos.x
+    if text_clipped and hovered and g.ActiveId == 0 then
+        -- LUA: Slice the visible label because string.format does not support %.*s
+        ImGui.SetItemTooltip("%s", string.sub(label, 1, label_end - 1))
+    end
+    if ImGui.IsPopupOpenRequestForItem(ImGuiPopupFlags.None, id) then
+        ImGui.TableOpenContextMenu(column_n)
+    end
+end
+
+function ImGui.TableAngledHeadersRow()
+    local g = GImGui
+    local tbl = g.CurrentTable
+    local temp_data = tbl.TempData
+    temp_data.AngledHeadersRequests:resize(0)
+    temp_data.AngledHeadersRequests:reserve(tbl.ColumnsEnabledCount)
+
+    local row_id = g.CurrentWindow:GetID("##AngledHeaders")
+    local table_instance = ImGui.TableGetInstanceData(tbl, tbl.InstanceCurrent)
+    local highlight_column_n = tbl.LastHeldHeaderColumn ~= -1 and tbl.LastHeldHeaderColumn or tbl.HighlightColumnHeader
+    if highlight_column_n == -1 and tbl.HoveredColumnBody ~= -1 then
+        if table_instance.HoveredRowLast == 0 and tbl.HoveredColumnBorder == -1 and (g.ActiveId == 0 or g.ActiveId == row_id or (tbl.IsActiveIdInTable or g.DragDropActive)) then
+            highlight_column_n = tbl.HoveredColumnBody
+        end
+    end
+
+    local col_header_bg = ImGui.GetColorU32(ImGuiCol.TableHeaderBg)
+    local col_text = ImGui.GetColorU32(ImGuiCol.Text)
+    for order_n = 1, tbl.ColumnsCount do
+        if IM_BITARRAY_TESTBIT(tbl.EnabledMaskByDisplayOrder, order_n - 1) then
+            local column_n = tbl.DisplayOrderToIndex[order_n]
+            local column = tbl.Columns[column_n]
+            if bit.band(column.Flags, ImGuiTableColumnFlags.AngledHeader) == 0 then
+                goto __CONTINUE__
+            end
+            local request = ImGuiTableHeaderData()
+            request.Index = column_n
+            request.TextColor = col_text
+            request.BgColor0 = col_header_bg
+            request.BgColor1 = column_n == highlight_column_n and ImGui.GetColorU32(ImGuiCol.Header) or 0
+            temp_data.AngledHeadersRequests:push_back(request)
+        end
+        :: __CONTINUE__ ::
+    end
+
+    ImGui.TableAngledHeadersRowEx(row_id, g.Style.TableAngledHeadersAngle, 0.0, temp_data.AngledHeadersRequests.Data, temp_data.AngledHeadersRequests.Size)
+end
+
+--- @param row_id          ImGuiID
+--- @param angle           float
+--- @param max_label_width float
+--- @param data            ImGuiTableHeaderData[]
+--- @param data_count      int
+function ImGui.TableAngledHeadersRowEx(row_id, angle, max_label_width, data, data_count)
+    local g = GImGui
+    local tbl = g.CurrentTable
+    local window = g.CurrentWindow
+    local draw_list = window.DrawList
+    IM_ASSERT_USER_ERROR_RET(tbl ~= nil, "Call should only be done while in BeginTable() scope!")
+    IM_ASSERT(tbl.CurrentRow == -1, "Must be first row")
+
+    if max_label_width == 0.0 then
+        max_label_width = ImGui.TableGetHeaderAngledMaxLabelWidth()
+    end
+
+    local flip_label = angle < 0.0
+    angle = angle - IM_PI * 0.5
+    local cos_a = ImCos(angle)
+    local sin_a = ImSin(angle)
+    local label_cos_a = flip_label and ImCos(angle + IM_PI) or cos_a
+    local label_sin_a = flip_label and ImSin(angle + IM_PI) or sin_a
+    local unit_right = ImVec2(cos_a, sin_a)
+
+    local header_height = g.FontSize + g.Style.CellPadding.x * 2.0
+    local row_height = math.floor(math.abs(ImRotate(ImVec2(max_label_width, flip_label and header_height or -header_height), cos_a, sin_a).y))
+    tbl.AngledHeadersHeight = row_height
+    tbl.AngledHeadersSlope = sin_a ~= 0.0 and (cos_a / sin_a) or 0.0
+    local header_angled_vector = unit_right * (row_height / -sin_a)
+
+    ImGui.TableNextRow(ImGuiTableRowFlags.Headers, row_height)
+    ImGui.TableNextColumn()
+    local row_r = ImRect(tbl.WorkRect.Min.x, tbl.BgClipRect.Min.y, tbl.WorkRect.Max.x, tbl.RowPosY2)
+    tbl.DrawSplitter:SetCurrentChannel(draw_list, 0)
+    local clip_rect_min_x = tbl.BgClipRect.Min.x
+    if tbl.FreezeColumnsCount > 0 then
+        clip_rect_min_x = ImMax(clip_rect_min_x, tbl.Columns[tbl.DisplayOrderToIndex[tbl.FreezeColumnsCount]].MaxX)
+    end
+    ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, 0)
+    ImGui.PushClipRect(tbl.BgClipRect.Min, tbl.BgClipRect.Max, false)
+    draw_list:AddRectFilled(ImVec2(tbl.BgClipRect.Min.x, row_r.Min.y), ImVec2(tbl.BgClipRect.Max.x, row_r.Max.y), ImGui.GetColorU32(ImGuiCol.TableHeaderBg, 0.25))
+    ImGui.PushClipRect(ImVec2(clip_rect_min_x, tbl.BgClipRect.Min.y), tbl.BgClipRect.Max, true)
+
+    ImGui.ButtonBehavior(row_r, row_id)
+    ImGui.KeepAliveID(row_id)
+
+    local ascent_scaled = g.FontBaked.Ascent * g.FontBakedScale
+    local line_off_for_ascent_x = (ImMax((g.FontSize - ascent_scaled) * 0.5, 0.0) / -sin_a) * (flip_label and -1.0 or 1.0)
+    local padding = ImVec2(g.Style.CellPadding.x, g.Style.CellPadding.y)
+    local align = ImVec2(g.Style.TableAngledHeadersTextAlign.x, g.Style.TableAngledHeadersTextAlign.y)
+
+    -- Draw backgrounds and labels first, then borders
+    local max_x = -FLT_MAX
+    for pass = 0, 1 do
+        for order_n = 1, data_count do
+            local request = data[order_n]
+            local column_n = request.Index
+            local column = tbl.Columns[column_n]
+
+            local bg_shape = {}
+            bg_shape[1] = ImVec2(column.MaxX, row_r.Max.y)
+            bg_shape[2] = ImVec2(column.MinX, row_r.Max.y)
+            bg_shape[3] = bg_shape[2] + header_angled_vector
+            bg_shape[4] = bg_shape[1] + header_angled_vector
+            if pass == 0 then
+                draw_list:AddQuadFilled(bg_shape[1], bg_shape[2], bg_shape[3], bg_shape[4], request.BgColor0)
+                draw_list:AddQuadFilled(bg_shape[1], bg_shape[2], bg_shape[3], bg_shape[4], request.BgColor1)
+                max_x = ImMax(max_x, bg_shape[4].x)
+
+                local label_name = ImGui.TableGetColumnNameEx(tbl, column_n)
+                local label_name_end = ImGui.FindRenderedTextEnd(label_name)
+                local line_off_step_x = g.FontSize / -sin_a
+                local label_lines = ImStd.ImTextCountLines(label_name, label_name_end)
+
+                local line_off_curr_x = flip_label and (label_lines - 1) * line_off_step_x or 0.0
+                local line_off_for_align_x = math.floor(ImMax(((column.MaxX - column.MinX) - padding.x * 2.0) - (label_lines * line_off_step_x), 0.0) * align.x)
+                line_off_curr_x = line_off_curr_x + line_off_for_align_x - line_off_for_ascent_x
+
+                column.ContentMaxXHeadersIdeal = column.WorkMinX + ImCeil(label_lines * line_off_step_x - line_off_for_align_x)
+                column.ContentMaxXHeadersUsed = column.ContentMaxXHeadersIdeal
+
+                -- LUA: Keep the full string and advance a 1-based cursor in place of the label pointer
+                local label_name_begin = 1
+                while label_name_begin < label_name_end do
+                    local label_name_eol = string.find(label_name, "\n", label_name_begin, true) or label_name_end
+                    local line = string.sub(label_name, label_name_begin, label_name_eol - 1)
+                    local label_size = ImGui.CalcTextSize(line)
+                    local clip_width = max_label_width - padding.y
+                    local clip_height = ImMin(label_size.y, column.ClipRect.Max.x - column.WorkMinX - line_off_curr_x)
+                    local clip_r = ImRect(window.ClipRect.Min.x, window.ClipRect.Min.y, window.ClipRect.Min.x + clip_width, window.ClipRect.Min.y + clip_height)
+                    local vtx_idx_begin = draw_list._VtxCurrentIdx
+                    ImGui.PushStyleColor(ImGuiCol.Text, request.TextColor)
+                    ImGui.RenderTextEllipsis(draw_list, clip_r.Min, clip_r.Max, clip_r.Max.x, line, #line + 1, label_size)
+                    ImGui.PopStyleColor()
+                    local vtx_idx_end = draw_list._VtxCurrentIdx
+
+                    local available_space = ImMax(clip_width - label_size.x + math.abs(padding.x * cos_a) * 2.0 - math.abs(padding.y * sin_a) * 2.0, 0.0)
+                    local vertical_offset = available_space * align.y * (flip_label and -1.0 or 1.0)
+
+                    local pivot_in = ImVec2(window.ClipRect.Min.x - vertical_offset, window.ClipRect.Min.y + label_size.y)
+                    local pivot_out = ImVec2(column.WorkMinX, row_r.Max.y)
+                    line_off_curr_x = line_off_curr_x + (flip_label and -line_off_step_x or line_off_step_x)
+                    pivot_out = pivot_out + unit_right * padding.y
+                    if flip_label then
+                        pivot_out = pivot_out + unit_right * (clip_width - ImMax(0.0, clip_width - label_size.x))
+                    end
+                    pivot_out.x = pivot_out.x + (flip_label and line_off_curr_x + line_off_step_x or line_off_curr_x)
+                    ImGui.ShadeVertsTransformPos(draw_list, vtx_idx_begin, vtx_idx_end, pivot_in, label_cos_a, label_sin_a, pivot_out)
+
+                    label_name_begin = label_name_eol + 1
+                end
+            end
+            if pass == 1 then
+                draw_list:AddLine(bg_shape[1] + ImVec2(tbl.BorderSize * 0.5, 0.0), bg_shape[4] + ImVec2(tbl.BorderSize * 0.5, 0.0), TableGetColumnBorderCol(tbl, order_n, column_n), tbl.BorderSize)
+            end
+        end
+    end
+    ImGui.PopClipRect()
+    ImGui.PopClipRect()
+    tbl.TempData.AngledHeadersExtraWidth = ImMax(0.0, max_x - tbl.Columns[tbl.RightMostEnabledColumn].MaxX)
 end
 
 --- @param column_n? int # 1-based, -1 for current column

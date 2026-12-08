@@ -684,6 +684,24 @@ function ImStd.ImTextFindValidUtf8CodepointEnd(text, in_text_start, in_text_end,
     return prev
 end
 
+--- @param in_text      string
+--- @param in_text_end? int # 1-based exclusive end
+--- @return int
+--- @nodiscard
+function ImStd.ImTextCountLines(in_text, in_text_end)
+    if in_text_end == nil then
+        in_text_end = string.find(in_text, "\0", 1, true) or (#in_text + 1)
+    end
+    local count = 0
+    local in_text_pos = 1
+    while in_text_pos < in_text_end do
+        local line_end = string.find(in_text, "\n", in_text_pos, true)
+        in_text_pos = line_end ~= nil and line_end < in_text_end and (line_end + 1) or in_text_end
+        count = count + 1
+    end
+    return count
+end
+
 --- @param a ImVec2
 --- @param b ImVec2
 --- @param p ImVec2
@@ -3578,6 +3596,13 @@ function ImGui.SetShortcutRouting(key_chord, flags, owner_id)
         -- IMGUI_DEBUG_LOG_INPUTROUTING("--> granting current route")
     end
     return routing_data.RoutingCurr == owner_id
+end
+
+--- @return ImVec2
+--- @nodiscard
+function ImGui.GetMousePos()
+    local g = GImGui
+    return ImVec2(g.IO.MousePos.x, g.IO.MousePos.y)
 end
 
 --- @return ImVec2
