@@ -67,6 +67,35 @@ function ImGui.BeginTable(str_id, columns_count, flags, outer_size, inner_width)
     return true
 end
 
+--- @param tbl           ImGuiTable
+--- @param columns_count int
+function ImGui.TableBeginInitMemory(tbl, columns_count)
+    -- Allocate single buffer for our arrays
+    local columns_bit_array_size = ImBitArrayGetStorageSizeInBytes(columns_count) / 4
+    local span_allocator = ImSpanAllocator(6)
+    span_allocator:Reserve(1, columns_count)
+    span_allocator:Reserve(2, columns_count)
+    span_allocator:Reserve(3, columns_count)
+    for n = 4, 6 do
+        span_allocator:Reserve(n, columns_bit_array_size)
+    end
+    tbl.RawData = {}
+    for n = 1, span_allocator:GetArenaSizeInSlots() do
+        tbl.RawData[n] = 0
+    end
+    span_allocator:SetArenaBasePtr(tbl.RawData)
+    span_allocator:GetSpan(1, tbl, "Columns")
+    span_allocator:GetSpan(2, tbl, "DisplayOrderToIndex")
+    span_allocator:GetSpan(3, tbl, "RowCellData")
+    span_allocator:GetSpan(4, tbl, "EnabledMaskByDisplayOrder")
+    span_allocator:GetSpan(5, tbl, "EnabledMaskByIndex")
+    span_allocator:GetSpan(6, tbl, "VisibleMaskByIndex")
+    for n = 1, columns_count do
+        tbl.Columns[n] = ImGuiTableColumn(true)
+        tbl.RowCellData[n] = ImGuiTableCellData()
+    end
+end
+
 --- @param tbl ImGuiTable
 function ImGui.TableApplyQueuedRequests(tbl)
     -- Handle resizing request
@@ -938,6 +967,19 @@ function ImGui.TableGetHeaderAngledMaxLabelWidth()
         end
     end
     return width + g.Style.CellPadding.y * 2.0 -- Swap padding
+end
+
+--- @param tbl_or_temp_data ImGuiTable|ImGuiTableTempData
+function ImGui.TableGcCompactTransientBuffers(tbl_or_temp_data)
+    if tbl_or_temp_data.LastTimeActive == nil then
+        --- @cast tbl_or_temp_data ImGuiTable
+        -- TODO: ImGuiTable overload
+    else
+        --- @cast tbl_or_temp_data ImGuiTableTempData
+        tbl_or_temp_data.AngledHeadersRequests:clear()
+        tbl_or_temp_data.DrawSplitter:ClearFreeMemory()
+        tbl_or_temp_data.LastTimeActive = -1.0
+    end
 end
 
 -- Preemptively overwrite the clipping rectangle without altering the command buffer
