@@ -1,6 +1,9 @@
 --- ImGui Sincerely WIP
 -- (Tables and Columns Code)
 
+local TABLE_RESIZE_SEPARATOR_HALF_THICKNESS = 4.0
+local TABLE_RESIZE_SEPARATOR_FEEDBACK_TIMER = 0.06
+
 --- @type ImGuiContext?
 local GImGui
 
@@ -314,6 +317,67 @@ function ImGui.TableApplyExternalUnclipRect(tbl, rect)
     end
 end
 
+--- @param tbl ImGuiTable
+function ImGui.TableUpdateBorders(tbl)
+    local g = GImGui
+    IM_ASSERT(bit.band(tbl.Flags, ImGuiTableFlags.Resizable) ~= 0)
+
+    -- Use last frame's height while the current table height is still incomplete
+    local table_instance = ImGui.TableGetInstanceData(tbl, tbl.InstanceCurrent)
+    local hit_half_width = ImTrunc(TABLE_RESIZE_SEPARATOR_HALF_THICKNESS * g.CurrentDpiScale)
+    local hit_y1 = (tbl.FreezeRowsCount >= 1 and tbl.OuterRect.Min.y or tbl.WorkRect.Min.y) + tbl.AngledHeadersHeight
+    local hit_y2_body = ImMax(tbl.OuterRect.Max.y, hit_y1 + table_instance.LastOuterHeight - tbl.AngledHeadersHeight)
+    local hit_y2_head = hit_y1 + table_instance.LastTopHeadersRowHeight
+
+    for order_n = 1, tbl.ColumnsCount do
+        if not IM_BITARRAY_TESTBIT(tbl.EnabledMaskByDisplayOrder, order_n - 1) then
+            goto __CONTINUE__
+        end
+        do
+            local column_n = tbl.DisplayOrderToIndex[order_n]
+            local column = tbl.Columns[column_n]
+            if bit.band(column.Flags, bit.bor(ImGuiTableColumnFlags.NoResize, ImGuiTableColumnFlags.NoDirectResize_)) ~= 0 then
+                goto __CONTINUE__
+            end
+
+            local border_y2_hit = bit.band(tbl.Flags, ImGuiTableFlags.NoBordersInBody) ~= 0 and hit_y2_head or hit_y2_body
+            if bit.band(tbl.Flags, ImGuiTableFlags.NoBordersInBody) ~= 0 and tbl.IsUsingHeaders == false then
+                goto __CONTINUE__
+            end
+            if not column.IsVisibleX and tbl.LastResizedColumn ~= column_n then
+                goto __CONTINUE__
+            end
+
+            local column_id = ImGui.TableGetColumnResizeID(tbl, column_n, tbl.InstanceCurrent)
+            local hit_rect = ImRect(column.MaxX - hit_half_width, hit_y1, column.MaxX + hit_half_width, border_y2_hit)
+            ImGui.ItemAdd(hit_rect, column_id, nil, ImGuiItemFlags.NoNav)
+
+            local pressed, hovered, held = ImGui.ButtonBehavior(hit_rect, column_id, bit.bor(ImGuiButtonFlags.FlattenChildren, ImGuiButtonFlags.PressedOnClick, ImGuiButtonFlags.PressedOnDoubleClick, ImGuiButtonFlags.NoNavFocus))
+            if pressed and ImGui.IsMouseDoubleClicked(0) then
+                ImGui.TableSetColumnWidthAutoSingle(tbl, column_n)
+                ImGui.ClearActiveID()
+                held = false
+            end
+            if held then
+                if tbl.LastResizedColumn == -1 then
+                    if tbl.RightMostEnabledColumn ~= -1 then
+                        tbl.ResizeLockMinContentsX2 = tbl.Columns[tbl.RightMostEnabledColumn].MaxX
+                    else
+                        tbl.ResizeLockMinContentsX2 = -FLT_MAX
+                    end
+                end
+                tbl.ResizedColumn = column_n
+                tbl.InstanceInteracted = tbl.InstanceCurrent
+            end
+            if (hovered and g.HoveredIdTimer > TABLE_RESIZE_SEPARATOR_FEEDBACK_TIMER) or held then
+                tbl.HoveredColumnBorder = column_n
+                ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeEW)
+            end
+        end
+        :: __CONTINUE__ ::
+    end
+end
+
 function ImGui.EndTable()
     -- TODO:
 end
@@ -344,6 +408,180 @@ function ImGui.TableInitColumnDefaults(tbl, column, column_n, init_mask)
         column.SortOrder = bit.band(flags, ImGuiTableColumnFlags.DefaultSort) ~= 0 and 0 or -1
         column.SortDirection = bit.band(flags, ImGuiTableColumnFlags.DefaultSort) ~= 0 and (bit.band(flags, ImGuiTableColumnFlags.PreferSortDescending) ~= 0 and ImGuiSortDirection.Descending or ImGuiSortDirection.Ascending) or ImGuiSortDirection.None
     end
+end
+
+--- @param tbl                  ImGuiTable
+--- @param idx                  int # 1-based
+--- @param id                   ImGuiID
+--- @param name_offset          ImS16
+--- @param flags                ImGuiTableColumnFlags
+--- @param init_width_or_weight float
+--- @param user_data            ImGuiID
+local function TableSetupColumnApply(tbl, idx, id, name_offset, flags, init_width_or_weight, user_data)
+    local column = tbl.Columns[idx]
+
+    if tbl.IsDefaultSizingPolicy and bit.band(flags, ImGuiTableColumnFlags.WidthMask_) == 0 and bit.band(flags, ImGuiTableFlags.ScrollX) == 0 then
+        IM_ASSERT_USER_ERROR_RET(init_width_or_weight <= 0.0, "TableSetupColumn(): can only specify width/weight if sizing policy is set explicitly in either Table or Column.")
+    end
+
+    if bit.band(flags, ImGuiTableColumnFlags.WidthMask_) == 0 and init_width_or_weight > 0.0 then
+        local sizing_policy = bit.band(tbl.Flags, ImGuiTableFlags.SizingMask_)
+        if sizing_policy == ImGuiTableFlags.SizingFixedFit or sizing_policy == ImGuiTableFlags.SizingFixedSame then
+            flags = bit.bor(flags, ImGuiTableColumnFlags.WidthFixed)
+        end
+    end
+    if bit.band(flags, ImGuiTableColumnFlags.AngledHeader) ~= 0 then
+        flags = bit.bor(flags, ImGuiTableColumnFlags.NoHeaderLabel)
+        tbl.AngledHeadersCount = tbl.AngledHeadersCount + 1
+    end
+
+    TableSetupColumnFlags(tbl, column, idx, flags)
+    column.ID = id
+    column.UserData = user_data
+    column.NameOffset = name_offset
+    column.InitStretchWeightOrWidth = init_width_or_weight
+end
+
+--- @param label?                string
+--- @param flags?                ImGuiTableColumnFlags
+--- @param init_width_or_weight? float
+--- @param user_data?            ImGuiID
+function ImGui.TableSetupColumn(label, flags, init_width_or_weight, user_data)
+    if flags == nil then flags = 0 end
+    if init_width_or_weight == nil then init_width_or_weight = 0.0 end
+    if user_data == nil then user_data = 0 end
+    local g = GImGui
+    local tbl = g.CurrentTable
+    IM_ASSERT_USER_ERROR_RET(tbl ~= nil, "Call should only be done while in BeginTable() scope!")
+    IM_ASSERT_USER_ERROR_RET(tbl.DeclColumnsCount < tbl.ColumnsCount, "TableSetupColumn(): called too many times!")
+    IM_ASSERT_USER_ERROR_RET(tbl.IsLayoutLocked == false, "TableSetupColumn(): need to call before first row!")
+    IM_ASSERT(bit.band(flags, ImGuiTableColumnFlags.StatusMask_) == 0, "Illegal to pass StatusMask values to TableSetupColumn()")
+
+    -- Store name with its zero-terminator in the contiguous buffer
+    local name_offset = -1
+    local label_length = 0
+    if label ~= nil and label ~= "" and string.byte(label, 1) ~= 0 then
+        label_length = (string.find(label, "\0", 1, true) or (#label + 1)) - 1
+        name_offset = tbl.ColumnsNames:size() + 1
+        tbl.ColumnsNames:append(string.sub(label, 1, label_length) .. "\0", label_length + 2)
+    end
+    local column_id = name_offset ~= -1 and ImHashStr(label, label_length) or 0
+
+    local column_idx = tbl.DeclColumnsCount + 1
+    tbl.DeclColumnsCount = tbl.DeclColumnsCount + 1
+    local column = tbl.Columns[column_idx]
+
+    if tbl.IsReconcileMode == false and column.ID ~= column_id and not tbl.IsNewTable then
+        tbl.IsReconcileMode = true
+        tbl.TempData.ReconcileColumnsRequests:reserve(tbl.ColumnsCount - column_idx + 1)
+    end
+
+    if tbl.IsReconcileMode == false then
+        TableSetupColumnApply(tbl, column_idx, column_id, name_offset, flags, init_width_or_weight, user_data)
+        column.IsNeedReconcileSrc = false
+        column.IsNeedReconcileDst = false
+        if column_idx <= tbl.TempData.OldColumnsData:size() then
+            tbl.TempData.OldColumnsData[column_idx].IsNeedReconcileSrc = false
+        end
+        return
+    end
+
+    tbl.TempData.ReconcileColumnsRequests:push_back(ImGuiTableReconcileColumnData())
+    local reconcile_data = tbl.TempData.ReconcileColumnsRequests:back()
+    reconcile_data.ID = column_id
+    reconcile_data.NameOffset = name_offset
+    reconcile_data.Flags = flags
+    reconcile_data.InitWidthOrWeight = init_width_or_weight
+    reconcile_data.UserData = user_data
+    reconcile_data.ColumnNewIdx = column_idx
+    reconcile_data.ColumnOldIdx = -1
+    column.NameOffset = name_offset
+    column.IsNeedReconcileSrc = true
+    column.IsNeedReconcileDst = true
+end
+
+--- @param tbl ImGuiTable
+function ImGui.TableReconcileColumns(tbl)
+    local temp_data = tbl.TempData
+    local dst_columns = tbl.Columns
+    local src_columns = temp_data.OldColumnsData:empty() and tbl.Columns or temp_data.OldColumnsData
+
+    -- Find matches for named columns
+    local matches = 0
+    local reconcile_requests = temp_data.ReconcileColumnsRequests
+    for request_n = 1, reconcile_requests.Size do
+        local reconcile_data = reconcile_requests.Data[request_n]
+        if reconcile_data.ID ~= 0 then
+            for src_n = 1, src_columns:size() do
+                local src_column = src_columns[src_n]
+                if src_column.ID == reconcile_data.ID and src_column.IsNeedReconcileSrc then
+                    local dst_column = dst_columns[reconcile_data.ColumnNewIdx]
+                    IM_ASSERT(src_column.IsNeedReconcileSrc and dst_column.IsNeedReconcileDst)
+                    src_column.IsNeedReconcileSrc = false
+                    dst_column.IsNeedReconcileDst = false
+                    reconcile_data.ColumnOldIdx = src_n
+                    ImGuiTableColumn_Copy(reconcile_data.ColumnOldData, src_column)
+                    matches = matches + 1
+                    break
+                end
+            end
+        end
+    end
+
+    -- Remaining entries are matched sequentially
+    local dst_idx = 1
+    if matches ~= reconcile_requests.Size then
+        for src_n = 1, src_columns:size() do
+            local src_column = src_columns[src_n]
+            if not src_column.IsNeedReconcileSrc then
+                goto __CONTINUE__
+            end
+            while dst_idx <= reconcile_requests.Size and reconcile_requests.Data[dst_idx].ColumnOldIdx ~= -1 do
+                dst_idx = dst_idx + 1
+            end
+            if dst_idx > reconcile_requests.Size then
+                break
+            end
+            do
+                local reconcile_data = reconcile_requests.Data[dst_idx]
+                local dst_column = dst_columns[reconcile_data.ColumnNewIdx]
+                IM_ASSERT(src_column.IsNeedReconcileSrc and dst_column.IsNeedReconcileDst)
+                src_column.IsNeedReconcileSrc = false
+                dst_column.IsNeedReconcileDst = false
+                reconcile_data.ColumnOldIdx = src_n
+                ImGuiTableColumn_Copy(reconcile_data.ColumnOldData, src_column)
+            end
+            :: __CONTINUE__ ::
+        end
+    end
+
+    -- Apply after taking copies, as source and destination columns may overlap
+    for request_n = 1, reconcile_requests.Size do
+        local reconcile_data = reconcile_requests.Data[request_n]
+        ImGuiTableColumn_Copy(tbl.Columns[reconcile_data.ColumnNewIdx], reconcile_data.ColumnOldData)
+        TableSetupColumnApply(tbl, reconcile_data.ColumnNewIdx, reconcile_data.ID, reconcile_data.NameOffset, reconcile_data.Flags, reconcile_data.InitWidthOrWeight, reconcile_data.UserData)
+    end
+    ImGui.TableFixDisplayOrder(tbl)
+    tbl.IsSettingsDirty = true
+    tbl.IsReconcileMode = false
+    reconcile_requests:resize(0)
+end
+
+--- @param columns int
+--- @param rows    int
+function ImGui.TableSetupScrollFreeze(columns, rows)
+    local g = GImGui
+    local tbl = g.CurrentTable
+    IM_ASSERT_USER_ERROR_RET(tbl ~= nil, "Call should only be done while in BeginTable() scope!")
+    IM_ASSERT(tbl.IsLayoutLocked == false, "TableSetupColumn(): need to call before first row!")
+    IM_ASSERT(columns >= 0 and columns < IMGUI_TABLE_MAX_COLUMNS)
+    IM_ASSERT(rows >= 0 and rows < 128)
+
+    tbl.FreezeColumnsRequest = bit.band(tbl.Flags, ImGuiTableFlags.ScrollX) ~= 0 and ImMin(columns, tbl.ColumnsCount) or 0
+    tbl.FreezeColumnsCount = tbl.InnerWindow.Scroll.x ~= 0.0 and tbl.FreezeColumnsRequest or 0
+    tbl.FreezeRowsRequest = bit.band(tbl.Flags, ImGuiTableFlags.ScrollY) ~= 0 and rows or 0
+    tbl.FreezeRowsCount = tbl.InnerWindow.Scroll.y ~= 0.0 and tbl.FreezeRowsRequest or 0
+    tbl.IsUnfrozenRows = tbl.FreezeRowsCount == 0
 end
 
 --- @return int
@@ -741,6 +979,207 @@ function ImGui.TablePopColumnChannel()
     tbl.DrawSplitter:SetCurrentChannel(window.DrawList, column.DrawChannelCurrent)
 end
 
+--- @param tbl ImGuiTable
+function ImGui.TableSetupDrawChannels(tbl)
+    local freeze_row_multiplier = tbl.FreezeRowsCount > 0 and 2 or 1
+    local channels_for_row = bit.band(tbl.Flags, ImGuiTableFlags.NoClip) ~= 0 and 1 or tbl.ColumnsEnabledCount
+    local channels_for_bg = 1 + freeze_row_multiplier
+    local channels_for_dummy = tbl.ColumnsEnabledCount < tbl.ColumnsCount and 1 or 0
+    if channels_for_dummy == 0 then
+        for n = 1, ImBitArrayGetStorageSizeInBytes(tbl.ColumnsCount) / 4 do
+            if bit.tobit(tbl.VisibleMaskByIndex[n]) ~= bit.tobit(tbl.EnabledMaskByIndex[n]) then
+                channels_for_dummy = 1
+                break
+            end
+        end
+    end
+    local channels_total = channels_for_bg + channels_for_row * freeze_row_multiplier + channels_for_dummy
+    tbl.DrawSplitter:Split(tbl.InnerWindow.DrawList, channels_total)
+    tbl.DummyDrawChannel = channels_for_dummy > 0 and channels_total - 1 or 65535
+    tbl.Bg2DrawChannelCurrent = 1
+    tbl.Bg2DrawChannelUnfrozen = tbl.FreezeRowsCount > 0 and 2 + channels_for_row or 1
+
+    local draw_channel_current = 2
+    for column_n = 1, tbl.ColumnsCount do
+        local column = tbl.Columns[column_n]
+        if column.IsVisibleX and column.IsVisibleY then
+            column.DrawChannelFrozen = draw_channel_current
+            column.DrawChannelUnfrozen = draw_channel_current + (tbl.FreezeRowsCount > 0 and channels_for_row + 1 or 0)
+            if bit.band(tbl.Flags, ImGuiTableFlags.NoClip) == 0 then
+                draw_channel_current = draw_channel_current + 1
+            end
+        else
+            column.DrawChannelFrozen = tbl.DummyDrawChannel
+            column.DrawChannelUnfrozen = tbl.DummyDrawChannel
+        end
+        column.DrawChannelCurrent = column.DrawChannelFrozen
+    end
+
+    -- Start with the host clip rectangle to facilitate merging draw commands
+    ImRect_Copy(tbl.BgClipRect, tbl.InnerClipRect)
+    ImRect_Copy(tbl.Bg0ClipRectForDrawCmd, tbl.OuterWindow.ClipRect)
+    ImRect_Copy(tbl.Bg2ClipRectForDrawCmd, tbl.HostClipRect)
+    IM_ASSERT(tbl.BgClipRect.Min.y <= tbl.BgClipRect.Max.y)
+    if bit.band(tbl.Flags, ImGuiTableFlags.NoHostExtendX) ~= 0 then
+        tbl.Bg2ClipRectForDrawCmd.Max.x = ImMin(tbl.Bg2ClipRectForDrawCmd.Max.x, tbl.BgClipRect.Max.x)
+    end
+    if bit.band(tbl.Flags, ImGuiTableFlags.NoHostExtendY) ~= 0 then
+        tbl.Bg2ClipRectForDrawCmd.Max.y = ImMin(tbl.Bg2ClipRectForDrawCmd.Max.y, tbl.BgClipRect.Max.y)
+    end
+end
+
+-- Reorder channels and overwrite clip rectangles; DrawSplitter:Merge() performs the actual merge
+--- @param tbl ImGuiTable
+function ImGui.TableMergeDrawChannels(tbl)
+    local g = GImGui
+    local splitter = tbl.DrawSplitter
+    local has_freeze_v = tbl.FreezeRowsCount > 0
+    local has_freeze_h = tbl.FreezeColumnsCount > 0
+    IM_ASSERT(splitter._Current == 0)
+
+    local merge_group_mask = 0x00
+    local merge_groups = {}
+    local max_draw_channels = 4 + tbl.ColumnsCount * 2
+    local size_for_masks_bitarrays_one = ImBitArrayGetStorageSizeInBytes(max_draw_channels)
+    local mask_words = size_for_masks_bitarrays_one / 4
+    local masks = g._TempBuffer
+    for n = 1, mask_words * 5 do
+        masks[n] = 0
+    end
+    for n = 1, 4 do
+        merge_groups[n] = { ClipRect = ImRect(), ChannelsCount = 0, ChannelsMask = ImSpan(masks, mask_words, mask_words * (n - 1)) }
+    end
+    local remaining_mask = ImSpan(masks, mask_words, mask_words * 4)
+
+    -- 1. Scan channels and take note of those which can be merged
+    for column_n = 1, tbl.ColumnsCount do
+        if not IM_BITARRAY_TESTBIT(tbl.VisibleMaskByIndex, column_n - 1) then
+            goto __CONTINUE__
+        end
+        local column = tbl.Columns[column_n]
+        local merge_group_sub_count = has_freeze_v and 2 or 1
+        for merge_group_sub_n = 0, merge_group_sub_count - 1 do
+            local channel_no = merge_group_sub_n == 0 and column.DrawChannelFrozen or column.DrawChannelUnfrozen
+            local src_channel = splitter._Channels.Data[channel_no + 1]
+            if src_channel._CmdBuffer.Size > 0 and src_channel._CmdBuffer:back().ElemCount == 0 and src_channel._CmdBuffer:back().UserCallback == nil then
+                src_channel._CmdBuffer:pop_back()
+            end
+            if src_channel._CmdBuffer.Size ~= 1 then
+                goto __CONTINUE__
+            end
+
+            if bit.band(column.Flags, ImGuiTableColumnFlags.NoClip) == 0 then
+                local content_max_x
+                if not has_freeze_v then
+                    content_max_x = ImMax(column.ContentMaxXUnfrozen, column.ContentMaxXHeadersUsed)
+                elseif merge_group_sub_n == 0 then
+                    content_max_x = ImMax(column.ContentMaxXFrozen, column.ContentMaxXHeadersUsed)
+                else
+                    content_max_x = column.ContentMaxXUnfrozen
+                end
+                if content_max_x > column.ClipRect.Max.x then
+                    goto __CONTINUE__
+                end
+            end
+
+            local merge_group_n = (has_freeze_h and column_n <= tbl.FreezeColumnsCount and 0 or 1) + (has_freeze_v and merge_group_sub_n == 0 and 0 or 2)
+            IM_ASSERT(channel_no < max_draw_channels)
+            local merge_group = merge_groups[merge_group_n + 1]
+            if merge_group.ChannelsCount == 0 then
+                ImRect_Copy(merge_group.ClipRect, ImRect(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX))
+            end
+            ImBitArraySetBit(merge_group.ChannelsMask, channel_no)
+            merge_group.ChannelsCount = merge_group.ChannelsCount + 1
+            merge_group.ClipRect:Add(src_channel._CmdBuffer.Data[1].ClipRect:ToRect())
+            merge_group_mask = bit.bor(merge_group_mask, bit.lshift(1, merge_group_n))
+            :: __CONTINUE__ ::
+        end
+
+        column.DrawChannelCurrent = 65535
+        :: __CONTINUE__ ::
+    end
+
+    -- 2. Rewrite channel list in our preferred order
+    if merge_group_mask ~= 0 then
+        local LEADING_DRAW_CHANNELS = 2
+        g.DrawChannelsTempMergeBuffer:resize(splitter._Count - LEADING_DRAW_CHANNELS)
+        local dst_tmp = g.DrawChannelsTempMergeBuffer.Data
+        local dst_tmp_n = 1
+        ImBitArraySetBitRange(remaining_mask, LEADING_DRAW_CHANNELS, splitter._Count)
+        ImBitArrayClearBit(remaining_mask, tbl.Bg2DrawChannelUnfrozen)
+        IM_ASSERT(not has_freeze_v or tbl.Bg2DrawChannelUnfrozen ~= 1)
+        local remaining_count = splitter._Count - (has_freeze_v and LEADING_DRAW_CHANNELS + 1 or LEADING_DRAW_CHANNELS)
+        local host_rect = ImRect()
+        ImRect_Copy(host_rect, tbl.HostClipRect)
+        for merge_group_n = 0, 3 do
+            local merge_channels_count = merge_groups[merge_group_n + 1].ChannelsCount
+            if merge_channels_count ~= 0 then
+                local merge_group = merge_groups[merge_group_n + 1]
+                local merge_clip_rect = ImRect()
+                ImRect_Copy(merge_clip_rect, merge_group.ClipRect)
+
+                -- Extend outer-most clip limits to match the host
+                if bit.band(merge_group_n, 1) == 0 or not has_freeze_h then
+                    merge_clip_rect.Min.x = ImMin(merge_clip_rect.Min.x, host_rect.Min.x)
+                end
+                if bit.band(merge_group_n, 2) == 0 or not has_freeze_v then
+                    merge_clip_rect.Min.y = ImMin(merge_clip_rect.Min.y, host_rect.Min.y)
+                end
+                if bit.band(merge_group_n, 1) ~= 0 and bit.band(tbl.Flags, ImGuiTableFlags.NoHostExtendX) == 0 then
+                    merge_clip_rect.Max.x = ImMax(merge_clip_rect.Max.x, host_rect.Max.x)
+                end
+                if bit.band(merge_group_n, 2) ~= 0 and bit.band(tbl.Flags, ImGuiTableFlags.NoHostExtendY) == 0 then
+                    merge_clip_rect.Max.y = ImMax(merge_clip_rect.Max.y, host_rect.Max.y)
+                end
+                remaining_count = remaining_count - merge_group.ChannelsCount
+                for n = 1, mask_words do
+                    remaining_mask[n] = bit.band(remaining_mask[n], bit.bnot(merge_group.ChannelsMask[n]))
+                end
+                for n = 0, splitter._Count - 1 do
+                    if merge_channels_count == 0 then
+                        break
+                    end
+                    if not IM_BITARRAY_TESTBIT(merge_group.ChannelsMask, n) then
+                        goto __CONTINUE__
+                    end
+                    IM_BITARRAY_CLEARBIT(merge_group.ChannelsMask, n)
+                    merge_channels_count = merge_channels_count - 1
+                    local channel = splitter._Channels.Data[n + 1]
+                    IM_ASSERT(channel._CmdBuffer.Size == 1 and merge_clip_rect:Contains(channel._CmdBuffer.Data[1].ClipRect:ToRect()))
+                    ImVec4_Copy(channel._CmdBuffer.Data[1].ClipRect, merge_clip_rect:ToVec4())
+                    dst_tmp[dst_tmp_n] = channel
+                    dst_tmp_n = dst_tmp_n + 1
+                    :: __CONTINUE__ ::
+                end
+            end
+
+            if merge_group_n == 1 and has_freeze_v then
+                dst_tmp[dst_tmp_n] = splitter._Channels.Data[tbl.Bg2DrawChannelUnfrozen + 1]
+                dst_tmp_n = dst_tmp_n + 1
+            end
+        end
+
+        -- Append unmergeable channels at the end
+        for n = 0, splitter._Count - 1 do
+            if remaining_count == 0 then
+                break
+            end
+            if not IM_BITARRAY_TESTBIT(remaining_mask, n) then
+                goto __CONTINUE__
+            end
+            local channel = splitter._Channels.Data[n + 1]
+            dst_tmp[dst_tmp_n] = channel
+            dst_tmp_n = dst_tmp_n + 1
+            remaining_count = remaining_count - 1
+            :: __CONTINUE__ ::
+        end
+        IM_ASSERT(dst_tmp_n == g.DrawChannelsTempMergeBuffer.Size + 1)
+        for n = 1, g.DrawChannelsTempMergeBuffer.Size do
+            splitter._Channels.Data[LEADING_DRAW_CHANNELS + n] = dst_tmp[n]
+        end
+    end
+end
+
 --- @param column ImGuiTableColumn
 --- @param n int
 --- @return ImGuiSortDirection
@@ -967,6 +1406,83 @@ function ImGui.TableGetHeaderAngledMaxLabelWidth()
         end
     end
     return width + g.Style.CellPadding.y * 2.0 -- Swap padding
+end
+
+--- @param tbl ImGuiTable
+function ImGui.TableResetSettings(tbl)
+    tbl.IsInitializing = true
+    tbl.IsSettingsDirty = true
+    tbl.IsResetAllRequest = false
+    tbl.IsSettingsRequestLoad = false
+    tbl.SettingsLoadedFlags = ImGuiTableFlags.None
+end
+
+--- @param column          ImGuiTableColumn
+--- @param column_settings ImGuiTableColumnSettings
+--- @param load_flags      ImGuiTableFlags
+function ImGui.TableLoadSettingsForColumn(column, column_settings, load_flags)
+    column.IsLoadedSettings = true
+    column_settings.IsLoaded = true
+    if bit.band(load_flags, ImGuiTableFlags.Resizable) ~= 0 then
+        if column_settings.IsStretch ~= 0 then
+            column.StretchWeight = column_settings.WidthOrWeight
+        else
+            column.WidthRequest = column_settings.WidthOrWeight
+        end
+        column.AutoFitQueue = 0x00
+    end
+    if bit.band(load_flags, ImGuiTableFlags.Reorderable) ~= 0 then
+        column.DisplayOrder = column_settings.DisplayOrder
+    else
+        column.DisplayOrder = column_settings.Index
+    end
+    if bit.band(load_flags, ImGuiTableFlags.Hideable) ~= 0 and column_settings.IsEnabled ~= -1 then
+        column.IsUserEnabled = column_settings.IsEnabled == 1
+        column.IsUserEnabledNextFrame = column.IsUserEnabled
+    end
+    column.SortOrder = column_settings.SortOrder
+    column.SortDirection = column_settings.SortDirection
+end
+
+--- @class (exact) ImGuiTableFixDisplayOrderColumnData
+--- @field Idx   ImGuiTableColumnIdx
+--- @field Table ImGuiTable
+
+--- @param lhs ImGuiTableFixDisplayOrderColumnData
+--- @param rhs ImGuiTableFixDisplayOrderColumnData
+--- @return bool
+local function TableFixDisplayOrderComparer(lhs, rhs)
+    local tbl = lhs.Table
+    local lhs_idx = lhs.Idx
+    local rhs_idx = rhs.Idx
+    local order_delta = bit.band(tbl.Columns[lhs_idx].DisplayOrder, 0xFFFF) - bit.band(tbl.Columns[rhs_idx].DisplayOrder, 0xFFFF)
+    if order_delta ~= 0 then
+        return order_delta < 0
+    end
+    return lhs_idx < rhs_idx
+end
+
+--- @param tbl ImGuiTable
+function ImGui.TableFixDisplayOrder(tbl)
+    if bit.band(tbl.Flags, ImGuiTableFlags.Reorderable) == 0 then
+        for n = 1, tbl.ColumnsCount do
+            tbl.DisplayOrderToIndex[n] = n
+            tbl.Columns[n].DisplayOrder = n
+        end
+        return
+    end
+    --- @type ImGuiTableFixDisplayOrderColumnData[]
+    local fdo_columns = {}
+    for n = 1, tbl.ColumnsCount do
+        fdo_columns[n] = { Idx = n, Table = tbl }
+    end
+    ImStd.ImQsort(fdo_columns, 1, tbl.ColumnsCount, TableFixDisplayOrderComparer)
+    for n = 1, tbl.ColumnsCount do
+        tbl.Columns[fdo_columns[n].Idx].DisplayOrder = n
+    end
+    for n = 1, tbl.ColumnsCount do
+        tbl.DisplayOrderToIndex[tbl.Columns[n].DisplayOrder] = n
+    end
 end
 
 --- @param tbl_or_temp_data ImGuiTable|ImGuiTableTempData

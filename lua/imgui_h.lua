@@ -317,6 +317,7 @@ IM_VEC4.__index = function(t, k)
     elseif k == "z" then return rawget(t, 3)
     elseif k == "w" then return rawget(t, 4)
     end
+    return IM_VEC4[k]
 end
 
 --- @param t ImVec4
@@ -345,6 +346,10 @@ function IM_VEC4.__mul(lhs, rhs) return ImVec4(lhs[1] * rhs, lhs[2] * rhs, lhs[3
 function IM_VEC4.__eq(lhs, rhs) return lhs[1] == rhs[1] and lhs[2] == rhs[2] and lhs[3] == rhs[3] and lhs[4] == rhs[4] end
 
 function IM_VEC4:__tostring() return string.format("ImVec4(%g, %g, %g, %g)", self.x, self.y, self.z, self.w) end
+
+--- @return ImRect
+--- @nodiscard
+function IM_VEC4:ToRect() return ImRect(self[1], self[2], self[3], self[4]) end
 
 --- @param dest ImVec4
 --- @param src  ImVec4

@@ -2336,6 +2336,7 @@ end
 --- @field ShrinkWidthBuffer                  ImVector<ImGuiShrinkWidthItem>
 --- @field SettingsDirtyTimer                 float
 --- @field CurrentTable                       ImGuiTable?
+--- @field DrawChannelsTempMergeBuffer        ImVector<ImDrawChannel>
 --- @field BoxSelectState                     ImGuiBoxSelectState
 --- @field DragDropPayload                    ImGuiPayload
 --- @field LogEnabled                         bool
@@ -2371,6 +2372,7 @@ end
 --- @field DebugMetricsConfig                 ImGuiMetricsConfig
 --- @field DebugAllocInfo                     ImGuiDebugAllocInfo
 --- @field TempBuffer                         ImVector<char>
+--- @field _TempBuffer                        table
 
 --- @param shared_font_atlas? ImFontAtlas
 --- @return ImGuiContext
@@ -2654,6 +2656,7 @@ function ImGuiContext(shared_font_atlas) -- TODO: tidy up / complete this struct
         ShrinkWidthBuffer = ImVector(ImGuiShrinkWidthItem),
 
         CurrentTable = nil,
+        DrawChannelsTempMergeBuffer = ImVector(ImDrawChannel),
 
         BoxSelectState = ImGuiBoxSelectState(),
 
@@ -2686,6 +2689,7 @@ function ImGuiContext(shared_font_atlas) -- TODO: tidy up / complete this struct
         WantCaptureKeyboardNextFrame = -1,
         WantTextInputNextFrame = -1,
         TempBuffer = ImVector(),
+        _TempBuffer = {},
     }
 
     for i = 0, 59 do this.FramerateSecPerFrame[i] = 0 end
