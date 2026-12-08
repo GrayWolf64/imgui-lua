@@ -1218,6 +1218,203 @@ function ImGui.TableGetRowIndex()
     return tbl.CurrentRow
 end
 
+--- @param row_flags?      ImGuiTableRowFlags
+--- @param row_min_height? float
+function ImGui.TableNextRow(row_flags, row_min_height)
+    if row_flags == nil then row_flags = 0 end
+    if row_min_height == nil then row_min_height = 0.0 end
+    local g = GImGui
+    local tbl = g.CurrentTable
+
+    if not tbl.IsLayoutLocked then
+        ImGui.TableUpdateLayout(tbl)
+    end
+    if tbl.IsInsideRow then
+        ImGui.TableEndRow(tbl)
+    end
+
+    tbl.LastRowFlags = tbl.RowFlags
+    tbl.RowFlags = row_flags
+    tbl.RowCellPaddingY = g.Style.CellPadding.y
+    tbl.RowMinHeight = row_min_height
+    ImGui.TableBeginRow(tbl)
+
+    tbl.RowPosY2 = tbl.RowPosY2 + tbl.RowCellPaddingY * 2.0
+    tbl.RowPosY2 = ImMax(tbl.RowPosY2, tbl.RowPosY1 + row_min_height)
+
+    -- Disable output until user calls TableNextColumn()
+    tbl.InnerWindow.SkipItems = true
+end
+
+--- @param tbl ImGuiTable
+function ImGui.TableBeginRow(tbl)
+    local window = tbl.InnerWindow
+    IM_ASSERT(not tbl.IsInsideRow)
+
+    -- LUA: Row ordinals stay zero-based; column and cell-data indices are one-based
+    tbl.CurrentRow = tbl.CurrentRow + 1
+    tbl.CurrentColumn = -1
+    tbl.RowBgColor[1], tbl.RowBgColor[2] = IM_COL32_DISABLE, IM_COL32_DISABLE
+    tbl.RowCellDataCurrent = -1
+    tbl.IsInsideRow = true
+
+    local next_y1 = tbl.RowPosY2
+    if tbl.CurrentRow == 0 and tbl.FreezeRowsCount > 0 then
+        next_y1 = tbl.OuterRect.Min.y
+        window.DC.CursorPos.y = next_y1
+    end
+
+    tbl.RowPosY1, tbl.RowPosY2 = next_y1, next_y1
+    tbl.RowTextBaseline = 0.0
+    tbl.RowIndentOffsetX = window.DC.Indent.x - tbl.HostIndentX
+
+    window.DC.PrevLineTextBaseOffset = 0.0
+    window.DC.CursorPosPrevLine.x = window.DC.CursorPos.x
+    window.DC.CursorPosPrevLine.y = window.DC.CursorPos.y + tbl.RowCellPaddingY
+    window.DC.PrevLineSize.x, window.DC.PrevLineSize.y = 0.0, 0.0
+    window.DC.CurrLineSize.x, window.DC.CurrLineSize.y = 0.0, 0.0
+    window.DC.IsSameLine, window.DC.IsSetPos = false, false
+    window.DC.CursorMaxPos.y = next_y1
+
+    if bit.band(tbl.RowFlags, ImGuiTableRowFlags.Headers) ~= 0 then
+        ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, ImGui.GetColorU32(ImGuiCol.TableHeaderBg))
+        if tbl.CurrentRow == 0 then
+            tbl.IsUsingHeaders = true
+        end
+    end
+end
+
+--- @param tbl ImGuiTable
+function ImGui.TableEndRow(tbl)
+    local g = GImGui
+    local window = g.CurrentWindow
+    IM_ASSERT(window == tbl.InnerWindow)
+    IM_ASSERT(tbl.IsInsideRow)
+
+    if tbl.CurrentColumn ~= -1 then
+        ImGui.TableEndCell(tbl)
+        tbl.CurrentColumn = -1
+    end
+
+    if g.LogEnabled then
+        ImGui.LogRenderedText(nil, "|")
+    end
+    window.DC.CursorPos.y = tbl.RowPosY2
+
+    local bg_y1 = tbl.RowPosY1
+    local bg_y2 = tbl.RowPosY2
+    local unfreeze_rows_actual = tbl.CurrentRow + 1 == tbl.FreezeRowsCount
+    local unfreeze_rows_request = tbl.CurrentRow + 1 == tbl.FreezeRowsRequest
+    local table_instance = ImGui.TableGetInstanceData(tbl, tbl.InstanceCurrent)
+    if bit.band(tbl.RowFlags, ImGuiTableRowFlags.Headers) ~= 0 and (tbl.CurrentRow == 0 or bit.band(tbl.LastRowFlags, ImGuiTableRowFlags.Headers) ~= 0) then
+        table_instance.LastTopHeadersRowHeight = table_instance.LastTopHeadersRowHeight + (bg_y2 - bg_y1)
+    end
+
+    local is_visible = bg_y2 >= tbl.InnerClipRect.Min.y and bg_y1 <= tbl.InnerClipRect.Max.y
+    if is_visible then
+        if tbl.HoveredColumnBody ~= -1 and g.IO.MousePos.y >= bg_y1 and g.IO.MousePos.y < bg_y2 and table_instance.HoveredRowNext < 0 then
+            table_instance.HoveredRowNext = tbl.CurrentRow
+        end
+
+        local bg_col0, bg_col1 = 0, 0
+        if tbl.RowBgColor[1] ~= IM_COL32_DISABLE then
+            bg_col0 = tbl.RowBgColor[1]
+        elseif bit.band(tbl.Flags, ImGuiTableFlags.RowBg) ~= 0 then
+            bg_col0 = ImGui.GetColorU32(bit.band(tbl.RowBgColorCounter, 1) ~= 0 and ImGuiCol.TableRowBgAlt or ImGuiCol.TableRowBg)
+        end
+        if tbl.RowBgColor[2] ~= IM_COL32_DISABLE then
+            bg_col1 = tbl.RowBgColor[2]
+        end
+
+        local top_border_col = 0
+        if tbl.CurrentRow > 0 and bit.band(tbl.Flags, ImGuiTableFlags.BordersInnerH) ~= 0 then
+            top_border_col = bit.band(tbl.LastRowFlags, ImGuiTableRowFlags.Headers) ~= 0 and tbl.BorderColorStrong or tbl.BorderColorLight
+        end
+
+        local draw_cell_bg_color = tbl.RowCellDataCurrent >= 0
+        local draw_strong_bottom_border = unfreeze_rows_actual
+        if bit.bor(bg_col0, bg_col1, top_border_col) ~= 0 or draw_strong_bottom_border or draw_cell_bg_color then
+            if bit.band(tbl.Flags, ImGuiTableFlags.NoClip) == 0 then
+                ImVec4_Copy(window.DrawList._CmdHeader.ClipRect, tbl.Bg0ClipRectForDrawCmd:ToVec4())
+            end
+            tbl.DrawSplitter:SetCurrentChannel(window.DrawList, 0)
+        end
+
+        -- CPU clip backgrounds so they share the same draw-command clip rectangle
+        if bg_col0 ~= 0 or bg_col1 ~= 0 then
+            local row_rect = ImRect(tbl.WorkRect.Min.x, bg_y1, tbl.WorkRect.Max.x, bg_y2)
+            row_rect:ClipWith(tbl.BgClipRect)
+            if bg_col0 ~= 0 and row_rect.Min.y < row_rect.Max.y then
+                window.DrawList:AddRectFilled(row_rect.Min, row_rect.Max, bg_col0)
+            end
+            if bg_col1 ~= 0 and row_rect.Min.y < row_rect.Max.y then
+                window.DrawList:AddRectFilled(row_rect.Min, row_rect.Max, bg_col1)
+            end
+        end
+
+        if draw_cell_bg_color then
+            for cell_data_n = 1, tbl.RowCellDataCurrent do
+                local cell_data = tbl.RowCellData[cell_data_n]
+                local column = tbl.Columns[cell_data.Column]
+                local cell_bg_rect = ImGui.TableGetCellBgRect(tbl, cell_data.Column)
+                cell_bg_rect:ClipWith(tbl.BgClipRect)
+                cell_bg_rect.Min.x = ImMax(cell_bg_rect.Min.x, column.ClipRect.Min.x)
+                cell_bg_rect.Max.x = ImMin(cell_bg_rect.Max.x, column.MaxX)
+                if cell_bg_rect.Min.y < cell_bg_rect.Max.y then
+                    window.DrawList:AddRectFilled(cell_bg_rect.Min, cell_bg_rect.Max, cell_data.BgColor)
+                end
+            end
+        end
+
+        if top_border_col ~= 0 and bg_y1 >= tbl.BgClipRect.Min.y and bg_y1 < tbl.BgClipRect.Max.y then
+            window.DrawList:AddLineH(tbl.BorderX1, tbl.BorderX2, bg_y1, top_border_col, tbl.BorderSize, ImDrawFlags.StrokeCenterBiased)
+        end
+        if draw_strong_bottom_border and bg_y2 >= tbl.BgClipRect.Min.y and bg_y2 < tbl.BgClipRect.Max.y then
+            window.DrawList:AddLineH(tbl.BorderX1, tbl.BorderX2, bg_y2, tbl.BorderColorStrong, tbl.BorderSize, ImDrawFlags.StrokeCenterBiased)
+        end
+    end
+
+    -- End frozen rows here so the clipper sees the new cursor and clip rectangle
+    if unfreeze_rows_request then
+        IM_ASSERT(tbl.FreezeRowsRequest > 0)
+        for column_n = 1, tbl.ColumnsCount do
+            tbl.Columns[column_n].NavLayerCurrent = tbl.NavLayer
+        end
+        local y0 = ImMax(tbl.RowPosY2 + 1, tbl.InnerClipRect.Min.y)
+        table_instance.LastFrozenHeight = y0 - tbl.OuterRect.Min.y
+
+        if unfreeze_rows_actual then
+            IM_ASSERT(tbl.IsUnfrozenRows == false)
+            tbl.IsUnfrozenRows = true
+
+            tbl.BgClipRect.Min.y = ImMin(y0, tbl.InnerClipRect.Max.y)
+            tbl.Bg2ClipRectForDrawCmd.Min.y = tbl.BgClipRect.Min.y
+            tbl.BgClipRect.Max.y = tbl.InnerClipRect.Max.y
+            tbl.Bg2ClipRectForDrawCmd.Max.y = tbl.InnerClipRect.Max.y
+            tbl.Bg2DrawChannelCurrent = tbl.Bg2DrawChannelUnfrozen
+            IM_ASSERT(tbl.Bg2ClipRectForDrawCmd.Min.y <= tbl.Bg2ClipRectForDrawCmd.Max.y)
+
+            local row_height = tbl.RowPosY2 - tbl.RowPosY1
+            tbl.RowPosY2 = tbl.WorkRect.Min.y + tbl.RowPosY2 - tbl.OuterRect.Min.y
+            window.DC.CursorPos.y = tbl.RowPosY2
+            tbl.RowPosY1 = tbl.RowPosY2 - row_height
+            for column_n = 1, tbl.ColumnsCount do
+                local column = tbl.Columns[column_n]
+                column.DrawChannelCurrent = column.DrawChannelUnfrozen
+                column.ClipRect.Min.y = tbl.Bg2ClipRectForDrawCmd.Min.y
+            end
+
+            ImGui.SetWindowClipRectBeforeSetChannel(window, tbl.Columns[1].ClipRect)
+            tbl.DrawSplitter:SetCurrentChannel(window.DrawList, tbl.Columns[1].DrawChannelCurrent)
+        end
+    end
+
+    if bit.band(tbl.RowFlags, ImGuiTableRowFlags.Headers) == 0 then
+        tbl.RowBgColorCounter = tbl.RowBgColorCounter + 1
+    end
+    tbl.IsInsideRow = false
+end
+
 --- @return int
 function ImGui.TableGetColumnIndex()
     local g = GImGui
@@ -1228,8 +1425,114 @@ function ImGui.TableGetColumnIndex()
     return tbl.CurrentColumn
 end
 
+--- @param column_n int # 1-based
+--- @return bool
+function ImGui.TableSetColumnIndex(column_n)
+    local g = GImGui
+    local tbl = g.CurrentTable
+    if not tbl then
+        return false
+    end
+
+    if tbl.CurrentColumn ~= column_n then
+        if tbl.CurrentColumn ~= -1 then
+            ImGui.TableEndCell(tbl)
+        end
+        IM_ASSERT_USER_ERROR_RET(column_n >= 1 and column_n <= tbl.ColumnsCount, "TableSetColumnIndex() invalid column index!")
+        ImGui.TableBeginCell(tbl, column_n)
+    end
+    return tbl.Columns[column_n].IsRequestOutput
+end
+
+--- @return bool
 function ImGui.TableNextColumn()
-    -- TODO:
+    local g = GImGui
+    local tbl = g.CurrentTable
+    if not tbl then
+        return false
+    end
+
+    -- LUA: Advance the sentinel to the first one-based column
+    local next_column = tbl.CurrentColumn == -1 and 1 or tbl.CurrentColumn + 1
+    if tbl.IsInsideRow and next_column <= tbl.ColumnsCount then
+        if tbl.CurrentColumn ~= -1 then
+            ImGui.TableEndCell(tbl)
+        end
+        ImGui.TableBeginCell(tbl, next_column)
+    else
+        ImGui.TableNextRow()
+        ImGui.TableBeginCell(tbl, 1)
+    end
+    return tbl.Columns[tbl.CurrentColumn].IsRequestOutput
+end
+
+--- @param tbl      ImGuiTable
+--- @param column_n int # 1-based
+function ImGui.TableBeginCell(tbl, column_n)
+    local g = GImGui
+    local column = tbl.Columns[column_n]
+    local window = tbl.InnerWindow
+    tbl.CurrentColumn = column_n
+
+    local start_x = column.WorkMinX
+    if bit.band(column.Flags, ImGuiTableColumnFlags.IndentEnable) ~= 0 then
+        start_x = start_x + tbl.RowIndentOffsetX
+    end
+
+    window.DC.CursorPos.x = start_x
+    window.DC.CursorPos.y = tbl.RowPosY1 + tbl.RowCellPaddingY
+    window.DC.CursorMaxPos.x = window.DC.CursorPos.x
+    window.DC.ColumnsOffset.x = start_x - window.Pos.x - window.DC.Indent.x
+    window.DC.CursorPosPrevLine.x = window.DC.CursorPos.x
+    window.DC.CurrLineTextBaseOffset = tbl.RowTextBaseline
+    window.DC.NavLayerCurrent = column.NavLayerCurrent
+
+    window.WorkRect.Min.y = window.DC.CursorPos.y
+    window.WorkRect.Min.x = column.WorkMinX
+    window.WorkRect.Max.x = column.WorkMaxX
+    window.DC.ItemWidth = column.ItemWidth
+
+    window.SkipItems = column.IsSkipItems
+    if column.IsSkipItems then
+        g.LastItemData.ID = 0
+        g.LastItemData.StatusFlags = 0
+    end
+
+    if bit.band(tbl.Flags, ImGuiTableFlags.NoClip) ~= 0 then
+        tbl.DrawSplitter:SetCurrentChannel(window.DrawList, 2)
+    else
+        ImGui.SetWindowClipRectBeforeSetChannel(window, column.ClipRect)
+        tbl.DrawSplitter:SetCurrentChannel(window.DrawList, column.DrawChannelCurrent)
+    end
+
+    if g.LogEnabled and not column.IsSkipItems then
+        ImGui.LogRenderedText(window.DC.CursorPos, "|")
+        g.LogLinePosY = FLT_MAX
+    end
+end
+
+--- @param tbl ImGuiTable
+function ImGui.TableEndCell(tbl)
+    local column = tbl.Columns[tbl.CurrentColumn]
+    local window = tbl.InnerWindow
+
+    if window.DC.IsSetPos then
+        ImGui.ErrorCheckUsingSetCursorPosToExtendParentBoundaries()
+    end
+
+    -- LUA: Select the destination field instead of taking a scalar pointer
+    local p_max_pos_x
+    if bit.band(tbl.RowFlags, ImGuiTableRowFlags.Headers) ~= 0 then
+        p_max_pos_x = "ContentMaxXHeadersUsed"
+    else
+        p_max_pos_x = tbl.IsUnfrozenRows and "ContentMaxXUnfrozen" or "ContentMaxXFrozen"
+    end
+    column[p_max_pos_x] = ImMax(column[p_max_pos_x], window.DC.CursorMaxPos.x)
+    if column.IsEnabled then
+        tbl.RowPosY2 = ImMax(tbl.RowPosY2, window.DC.CursorMaxPos.y + tbl.RowCellPaddingY)
+    end
+    column.ItemWidth = window.DC.ItemWidth
+    tbl.RowTextBaseline = ImMax(tbl.RowTextBaseline, window.DC.PrevLineTextBaseOffset)
 end
 
 --- @param tbl      ImGuiTable
