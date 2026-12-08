@@ -1923,7 +1923,9 @@ end
 --- @param default_w float
 --- @param default_h float
 --- @return ImVec2
+--- @nodiscard
 function ImGui.CalcItemSize(size, default_w, default_h)
+    size = ImVec2(size.x, size.y)
     local avail
     if size.x < 0.0 or size.y < 0.0 then
         avail = ImGui.GetContentRegionAvail()
@@ -1984,6 +1986,12 @@ end
 function ImGui.IsItemDeactivatedAfterEdit()
     local g = GImGui
     return ImGui.IsItemDeactivated() and g.DeactivatedItemData.HasBeenEditedBefore
+end
+
+--- @return bool
+function ImGui.IsAnyItemHovered()
+    local g = GImGui
+    return g.HoveredId ~= 0 or g.HoveredIdPreviousFrame ~= 0
 end
 
 ---------------------------------------------------------------------------------------
@@ -5037,6 +5045,11 @@ local function SetCurrentWindow(window)
     local g = GImGui
     --- @diagnostic disable-next-line
     g.CurrentWindow = window
+    if window ~= nil and window.DC.CurrentTableIdx ~= nil then
+        g.CurrentTable = ImPool.GetByKey(g.Tables, window.DC.CurrentTableIdx)
+    else
+        g.CurrentTable = nil
+    end
 
     if window then
         if bit.band(g.IO.BackendFlags, ImGuiBackendFlags.RendererHasTextures) ~= 0 then
@@ -5230,6 +5243,20 @@ function ImGui.SetNextWindowSizeConstraints(size_min, size_max, custom_callback,
     g.NextWindowData.SizeConstraintRect = ImRect(size_min, size_max)
     g.NextWindowData.SizeCallback = custom_callback
     g.NextWindowData.SizeCallbackUserData = custom_callback_user_data
+end
+
+--- @param size ImVec2
+function ImGui.SetNextWindowContentSize(size)
+    local g = GImGui
+    g.NextWindowData.HasFlags = bit.bor(g.NextWindowData.HasFlags, ImGuiNextWindowDataFlags.HasContentSize)
+    ImVec2_Copy(g.NextWindowData.ContentSizeVal, ImTrunc(size))
+end
+
+--- @param scroll ImVec2
+function ImGui.SetNextWindowScroll(scroll)
+    local g = GImGui
+    g.NextWindowData.HasFlags = bit.bor(g.NextWindowData.HasFlags, ImGuiNextWindowDataFlags.HasScroll)
+    ImVec2_Copy(g.NextWindowData.ScrollVal, scroll)
 end
 
 --- @param alpha float
@@ -5875,6 +5902,7 @@ function ImGui.Begin(name, open, flags)
         window.IDStack:resize(1)
 
         window.DrawList:_ResetForNewFrame()
+        window.DC.CurrentTableIdx = nil
 
         if window.MemoryCompacted then
             ImGui.GcAwakeTransientWindowBuffers(window)

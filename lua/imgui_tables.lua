@@ -1,6 +1,7 @@
 --- ImGui Sincerely WIP
 -- (Tables and Columns Code)
 
+local TABLE_BORDER_SIZE = 1.0
 local TABLE_RESIZE_SEPARATOR_HALF_THICKNESS = 4.0
 local TABLE_RESIZE_SEPARATOR_FEEDBACK_TIMER = 0.06
 
@@ -66,7 +67,279 @@ function ImGui.BeginTable(str_id, columns_count, flags, outer_size, inner_width)
     if outer_size  == nil then outer_size  = ImVec2(0.0, 0.0) end
     if inner_width == nil then inner_width = 0.0              end
 
-    -- TODO:
+    local id = GImGui.CurrentWindow:GetID(str_id)
+    return ImGui.BeginTableEx(str_id, id, columns_count, flags, outer_size, inner_width)
+end
+
+--- @param name          string
+--- @param id            ImGuiID
+--- @param columns_count int
+--- @param flags?        ImGuiTableFlags
+--- @param outer_size?   ImVec2
+--- @param inner_width?  float
+--- @return bool
+function ImGui.BeginTableEx(name, id, columns_count, flags, outer_size, inner_width)
+    if flags       == nil then flags       = 0                end
+    if outer_size  == nil then outer_size  = ImVec2(0.0, 0.0) end
+    if inner_width == nil then inner_width = 0.0              end
+    local g = GImGui
+    local outer_window = ImGui.GetCurrentWindow()
+    if outer_window.SkipItems then
+        return false
+    end
+
+    IM_ASSERT(columns_count > 0 and columns_count < IMGUI_TABLE_MAX_COLUMNS)
+    if bit.band(flags, ImGuiTableFlags.ScrollX) ~= 0 then
+        IM_ASSERT(inner_width >= 0.0)
+    end
+
+    local use_child_window = bit.band(flags, bit.bor(ImGuiTableFlags.ScrollX, ImGuiTableFlags.ScrollY)) ~= 0
+    local avail_size = ImGui.GetContentRegionAvail()
+    local actual_outer_size = ImTrunc(ImGui.CalcItemSize(outer_size, ImMax(avail_size.x, IMGUI_WINDOW_HARD_MIN_SIZE), use_child_window and ImMax(avail_size.y, IMGUI_WINDOW_HARD_MIN_SIZE) or 0.0))
+    local outer_rect = ImRect(outer_window.DC.CursorPos, outer_window.DC.CursorPos + actual_outer_size)
+    local outer_window_is_measuring_size = outer_window.AutoFitFramesX > 0 or outer_window.AutoFitFramesY > 0
+    if use_child_window and ImGui.IsClippedEx(outer_rect, 0) and not outer_window_is_measuring_size then
+        ImGui.ItemSize(outer_rect)
+        ImGui.ItemAdd(outer_rect, id)
+        g.NextWindowData:ClearFlags()
+        return false
+    end
+
+    local tbl = ImPool.GetOrAddByKey(g.Tables, id, ImGuiTable)
+    local table_idx = id
+    g.TablesTempDataStacked = g.TablesTempDataStacked + 1
+    if g.TablesTempDataStacked > g.TablesTempData.Size then
+        g.TablesTempData:resize(g.TablesTempDataStacked)
+    end
+    local temp_data = g.TablesTempData.Data[g.TablesTempDataStacked]
+    tbl.TempData = temp_data
+    temp_data.TableIndex = table_idx
+    temp_data.ReconcileColumnsRequests:resize(0)
+    tbl.DrawSplitter = tbl.TempData.DrawSplitter
+    tbl.DrawSplitter:Clear()
+
+    tbl.IsDefaultSizingPolicy = bit.band(flags, ImGuiTableFlags.SizingMask_) == 0
+    flags = TableFixFlags(flags, outer_window)
+
+    local previous_frame_active = tbl.LastFrameActive
+    local instance_no = previous_frame_active ~= g.FrameCount and 0 or tbl.InstanceCurrent + 1
+    local previous_flags = tbl.Flags
+    tbl.ID = id
+    tbl.Flags = flags
+    tbl.LastFrameActive = g.FrameCount
+    tbl.OuterWindow = outer_window
+    tbl.InnerWindow = outer_window
+    tbl.ColumnsCount = columns_count
+    tbl.IsLayoutLocked = false
+    tbl.InnerWidth = inner_width
+    tbl.NavLayer = outer_window.DC.NavLayerCurrent
+    tbl.IsNewTable = previous_frame_active == -1
+    ImVec2_Copy(temp_data.UserOuterSize, outer_size)
+
+    local instance_id
+    tbl.InstanceCurrent = instance_no
+    if instance_no > 0 then
+        IM_ASSERT(tbl.ColumnsCount == columns_count, "BeginTable(): Cannot change columns count mid-frame while preserving same ID")
+        if tbl.InstanceDataExtra.Size < instance_no then
+            tbl.InstanceDataExtra:push_back(ImGuiTableInstanceData())
+        end
+        instance_id = ImGui.GetIDWithSeed(instance_no, ImGui.GetIDWithSeed("##Instances", nil, id))
+    else
+        instance_id = id
+    end
+    local table_instance = ImGui.TableGetInstanceData(tbl, tbl.InstanceCurrent)
+    table_instance.TableInstanceID = instance_id
+
+    if use_child_window then
+        local override_content_size = ImVec2(FLT_MAX, FLT_MAX)
+        if bit.band(flags, ImGuiTableFlags.ScrollX) ~= 0 and bit.band(flags, ImGuiTableFlags.ScrollY) == 0 then
+            override_content_size.y = FLT_MIN
+        end
+        if bit.band(flags, ImGuiTableFlags.ScrollX) ~= 0 and inner_width > 0.0 then
+            override_content_size.x = inner_width
+        end
+        if override_content_size.x ~= FLT_MAX or override_content_size.y ~= FLT_MAX then
+            ImGui.SetNextWindowContentSize(ImVec2(override_content_size.x ~= FLT_MAX and override_content_size.x or 0.0, override_content_size.y ~= FLT_MAX and override_content_size.y or 0.0))
+        end
+        if bit.band(previous_flags, bit.bor(ImGuiTableFlags.ScrollX, ImGuiTableFlags.ScrollY)) == 0 then
+            if bit.band(g.NextWindowData.HasFlags, ImGuiNextWindowDataFlags.HasScroll) == 0 then
+                ImGui.SetNextWindowScroll(ImVec2(0.0, 0.0))
+            end
+        end
+        local child_window_flags = bit.band(flags, ImGuiTableFlags.ScrollX) ~= 0 and ImGuiWindowFlags.HorizontalScrollbar or ImGuiWindowFlags.None
+        ImGui.BeginChildEx(name, instance_id, outer_rect:GetSize(), ImGuiChildFlags.None, child_window_flags)
+        tbl.InnerWindow = g.CurrentWindow
+        ImRect_Copy(tbl.WorkRect, tbl.InnerWindow.WorkRect)
+        ImRect_Copy(tbl.OuterRect, tbl.InnerWindow:Rect())
+        ImRect_Copy(tbl.InnerRect, tbl.InnerWindow.InnerRect)
+        IM_ASSERT(tbl.InnerWindow.WindowPadding.x == 0.0 and tbl.InnerWindow.WindowPadding.y == 0.0 and tbl.InnerWindow.WindowBorderSize == 0.0)
+        if tbl.InnerWindow.SkipItems and outer_window_is_measuring_size then
+            tbl.InnerWindow.SkipItems = false
+        end
+        if instance_no == 0 then
+            tbl.HasScrollbarYPrev = tbl.HasScrollbarYCurr
+            tbl.HasScrollbarYCurr = false
+        end
+        tbl.HasScrollbarYCurr = tbl.HasScrollbarYCurr or tbl.InnerWindow.ScrollbarY
+    else
+        ImRect_Copy(tbl.WorkRect, outer_rect)
+        ImRect_Copy(tbl.OuterRect, outer_rect)
+        ImRect_Copy(tbl.InnerRect, outer_rect)
+        tbl.HasScrollbarYPrev = false
+        tbl.HasScrollbarYCurr = false
+        tbl.InnerWindow.DC.TreeDepth = tbl.InnerWindow.DC.TreeDepth + 1
+    end
+
+    ImGui.PushOverrideID(id)
+    if instance_no > 0 then
+        ImGui.PushOverrideID(instance_id)
+    end
+
+    local inner_window = tbl.InnerWindow
+    tbl.HostIndentX = inner_window.DC.Indent.x
+    ImRect_Copy(tbl.HostClipRect, inner_window.ClipRect)
+    tbl.HostSkipItems = inner_window.SkipItems
+    temp_data.WindowID = inner_window.ID
+    ImRect_Copy(temp_data.HostBackupWorkRect, inner_window.WorkRect)
+    ImRect_Copy(temp_data.HostBackupParentWorkRect, inner_window.ParentWorkRect)
+    temp_data.HostBackupColumnsOffset.x = outer_window.DC.ColumnsOffset.x
+    ImVec2_Copy(temp_data.HostBackupPrevLineSize, inner_window.DC.PrevLineSize)
+    ImVec2_Copy(temp_data.HostBackupCurrLineSize, inner_window.DC.CurrLineSize)
+    ImVec2_Copy(temp_data.HostBackupCursorMaxPos, inner_window.DC.CursorMaxPos)
+    temp_data.HostBackupItemWidth = outer_window.DC.ItemWidth
+    temp_data.HostBackupItemWidthStackSize = outer_window.DC.ItemWidthStack.Size
+    temp_data.HostBackupLayoutType = inner_window.DC.LayoutType
+    ImVec2_Copy(inner_window.DC.PrevLineSize, ImVec2(0.0, 0.0))
+    ImVec2_Copy(inner_window.DC.CurrLineSize, ImVec2(0.0, 0.0))
+    inner_window.DC.LayoutType = ImGuiLayoutType.Vertical
+
+    local border_size = TABLE_BORDER_SIZE
+    tbl.BorderSize = border_size
+    temp_data.BorderOuterSizes.Min.x = bit.band(flags, ImGuiTableFlags.BordersOuterV) ~= 0 and border_size or 0.0
+    temp_data.BorderOuterSizes.Min.y = bit.band(flags, ImGuiTableFlags.BordersOuterH) ~= 0 and border_size or 0.0
+    temp_data.BorderOuterSizes.Max.x = (bit.band(flags, ImGuiTableFlags.BordersOuterV) ~= 0 and (inner_window == outer_window or inner_window.DecoOuterSizeX2 == 0.0)) and border_size or 0.0
+    temp_data.BorderOuterSizes.Max.y = (bit.band(flags, ImGuiTableFlags.BordersOuterH) ~= 0 and (inner_window == outer_window or inner_window.DecoOuterSizeY2 == 0.0)) and border_size or 0.0
+    if inner_window ~= outer_window then
+        tbl.HostClipRect:ShrinkClamp(temp_data.BorderOuterSizes.Min, temp_data.BorderOuterSizes.Max)
+    end
+
+    local pad_outer_x = bit.band(flags, ImGuiTableFlags.NoPadOuterX) == 0 and bit.band(flags, bit.bor(ImGuiTableFlags.PadOuterX, ImGuiTableFlags.BordersOuterV)) ~= 0
+    local pad_inner_x = bit.band(flags, ImGuiTableFlags.NoPadInnerX) == 0
+    local inner_spacing_for_border = bit.band(flags, ImGuiTableFlags.BordersInnerV) ~= 0 and border_size or 0.0
+    local inner_spacing_explicit = (pad_inner_x and bit.band(flags, ImGuiTableFlags.BordersInnerV) == 0) and g.Style.CellPadding.x or 0.0
+    local inner_padding_explicit = (pad_inner_x and bit.band(flags, ImGuiTableFlags.BordersInnerV) ~= 0) and g.Style.CellPadding.x or 0.0
+    tbl.CellSpacingX1 = inner_spacing_explicit + inner_spacing_for_border
+    tbl.CellSpacingX2 = inner_spacing_explicit
+    tbl.CellPaddingX = inner_padding_explicit
+    local outer_padding_for_border = bit.band(flags, ImGuiTableFlags.BordersOuterV) ~= 0 and border_size or 0.0
+    local outer_padding_explicit = pad_outer_x and g.Style.CellPadding.x or 0.0
+    tbl.OuterPaddingX = (outer_padding_for_border + outer_padding_explicit) - tbl.CellPaddingX
+
+    tbl.RowPosY1 = tbl.WorkRect.Min.y
+    tbl.RowPosY2 = tbl.WorkRect.Min.y
+    tbl.RowTextBaseline = 0.0
+    tbl.RowCellPaddingY = 0.0
+    tbl.RowBgColorCounter = 0
+    tbl.LastRowFlags = ImGuiTableRowFlags.None
+    tbl.FreezeRowsRequest = 0
+    tbl.FreezeRowsCount = 0
+    tbl.FreezeColumnsRequest = 0
+    tbl.FreezeColumnsCount = 0
+    tbl.IsUnfrozenRows = true
+    tbl.DeclColumnsCount = 0
+    tbl.AngledHeadersCount = 0
+    if previous_frame_active + 1 < g.FrameCount then
+        tbl.IsActiveIdInTable = false
+    end
+    tbl.AngledHeadersHeight = 0.0
+    temp_data.AngledHeadersExtraWidth = 0.0
+
+    tbl.CurrentColumn = -1
+    tbl.CurrentRow = -1
+    ImRect_Copy(tbl.InnerClipRect, inner_window == outer_window and tbl.WorkRect or inner_window.ClipRect)
+    if inner_window == outer_window then
+        tbl.InnerClipRect:ShrinkClamp(temp_data.BorderOuterSizes.Min, temp_data.BorderOuterSizes.Max)
+    end
+    tbl.InnerClipRect:ClipWith(tbl.WorkRect)
+    tbl.InnerClipRect:ClipWithFull(tbl.HostClipRect)
+    if bit.band(flags, ImGuiTableFlags.NoHostExtendY) == 0 then
+        tbl.InnerClipRect.Max.y = tbl.HostClipRect.Max.y
+    end
+    tbl.BorderColorStrong = ImGui.GetColorU32(ImGuiCol.TableBorderStrong)
+    tbl.BorderColorLight = ImGui.GetColorU32(ImGuiCol.TableBorderLight)
+
+    g.CurrentTable = tbl
+    inner_window.DC.NavIsScrollPushableX = false
+    outer_window.DC.CurrentTableIdx = table_idx
+    if inner_window ~= outer_window then
+        inner_window.DC.CurrentTableIdx = table_idx
+    end
+    if bit.band(previous_flags, ImGuiTableFlags.Reorderable) ~= 0 and bit.band(flags, ImGuiTableFlags.Reorderable) == 0 then
+        tbl.IsResetDisplayOrderRequest = true
+    end
+
+    g.TablesLastTimeActive[table_idx] = g.Time
+    temp_data.LastTimeActive = g.Time
+    tbl.MemoryCompacted = false
+
+    local old_columns_count = tbl.Columns:size()
+    if old_columns_count ~= 0 and old_columns_count ~= columns_count then
+        IM_ASSERT(temp_data.OldColumnsRawData == nil)
+        temp_data.OldColumnsRawData = tbl.RawData
+        ImSpan_Copy(temp_data.OldColumnsData, tbl.Columns)
+        for n = 1, temp_data.OldColumnsData:size() do
+            temp_data.OldColumnsData[n].IsNeedReconcileSrc = true
+        end
+        tbl.RawData = nil
+    end
+    if tbl.RawData == nil then
+        ImGui.TableBeginInitMemory(tbl, columns_count)
+        tbl.IsInitializing = true
+    end
+    if tbl.IsResetAllRequest then
+        ImGui.TableResetSettings(tbl)
+    end
+    if tbl.IsInitializing then
+        if tbl.IsNewTable then
+            tbl.SettingsOffset = -1
+            tbl.IsSettingsRequestLoad = true
+        end
+        tbl.IsSortSpecsDirty = true
+        tbl.IsSettingsDirty = true
+        tbl.IsReconcileMode = false
+        tbl.InstanceInteracted = -1
+        tbl.ContextPopupColumn = -1
+        tbl.ReorderColumn = -1
+        tbl.ReorderColumnDstOrder = -1
+        tbl.ResizedColumn = -1
+        tbl.LastResizedColumn = -1
+        tbl.AutoFitSingleColumn = -1
+        tbl.HoveredColumnBody = -1
+        tbl.HoveredColumnBorder = -1
+        for n = 1, columns_count do
+            local column = tbl.Columns[n]
+            if temp_data.OldColumnsData.Data ~= nil and n <= temp_data.OldColumnsData:size() then
+                ImGuiTableColumn_Copy(column, temp_data.OldColumnsData[n])
+            else
+                local width_auto = column.WidthAuto
+                ImGuiTableColumn_Copy(column, ImGuiTableColumn())
+                column.WidthAuto = width_auto
+                column.IsPreserveWidthAuto = true
+                column.IsEnabled = true
+                column.IsUserEnabled = true
+                column.IsUserEnabledNextFrame = true
+                column.DisplayOrder = n
+            end
+            tbl.DisplayOrderToIndex[n] = column.DisplayOrder
+        end
+    end
+    if tbl.IsSettingsRequestLoad then
+        ImGui.TableLoadSettings(tbl)
+    end
+    inner_window.SkipItems = true
+    if tbl.ColumnsNames.Buf.Size > 0 then
+        tbl.ColumnsNames.Buf:resize(0)
+    end
     return true
 end
 
@@ -841,7 +1114,184 @@ function ImGui.TableUpdateBorders(tbl)
 end
 
 function ImGui.EndTable()
-    -- TODO:
+    local g = GImGui
+    local tbl = g.CurrentTable
+    IM_ASSERT_USER_ERROR_RET(tbl ~= nil, "EndTable() call should only be done while in BeginTable() scope!")
+    if not tbl.IsLayoutLocked then
+        ImGui.TableUpdateLayout(tbl)
+    end
+
+    local flags = tbl.Flags
+    local inner_window = tbl.InnerWindow
+    local outer_window = tbl.OuterWindow
+    local temp_data = tbl.TempData
+    IM_ASSERT(inner_window == g.CurrentWindow and inner_window.ID == temp_data.WindowID)
+    IM_ASSERT(outer_window == inner_window or outer_window == inner_window.ParentWindow)
+    if tbl.IsInsideRow then
+        ImGui.TableEndRow(tbl)
+    end
+    if bit.band(flags, ImGuiTableFlags.ContextMenuInBody) ~= 0 then
+        if tbl.HoveredColumnBody ~= -1 and not ImGui.IsAnyItemHovered() and ImGui.IsMouseReleased(ImGuiMouseButton.Right) then
+            ImGui.TableOpenContextMenu(tbl.HoveredColumnBody)
+        end
+    end
+
+    local table_instance = ImGui.TableGetInstanceData(tbl, tbl.InstanceCurrent)
+    ImVec2_Copy(inner_window.DC.PrevLineSize, temp_data.HostBackupPrevLineSize)
+    inner_window.DC.LayoutType = temp_data.HostBackupLayoutType
+    ImVec2_Copy(inner_window.DC.CurrLineSize, temp_data.HostBackupCurrLineSize)
+    ImVec2_Copy(inner_window.DC.CursorMaxPos, temp_data.HostBackupCursorMaxPos)
+    local inner_content_max_y = ImCeil(tbl.RowPosY2)
+    IM_ASSERT(tbl.RowPosY2 == inner_window.DC.CursorPos.y)
+    if inner_window ~= outer_window then
+        inner_window.DC.CursorMaxPos.y = inner_content_max_y
+    elseif bit.band(flags, ImGuiTableFlags.NoHostExtendY) == 0 then
+        tbl.OuterRect.Max.y = ImMax(tbl.OuterRect.Max.y, inner_content_max_y)
+        tbl.InnerRect.Max.y = tbl.OuterRect.Max.y
+    end
+    tbl.WorkRect.Max.y = ImMax(tbl.WorkRect.Max.y, tbl.OuterRect.Max.y)
+    table_instance.LastOuterHeight = tbl.OuterRect:GetHeight()
+
+    if bit.band(tbl.Flags, ImGuiTableFlags.ScrollX) ~= 0 then
+        local border_size_outer_w = bit.band(tbl.Flags, ImGuiTableFlags.BordersOuterV) ~= 0 and tbl.BorderSize or 0.0
+        local max_pos_x = inner_window.DC.CursorMaxPos.x
+        if tbl.RightMostEnabledColumn ~= -1 then
+            max_pos_x = ImMax(max_pos_x, tbl.Columns[tbl.RightMostEnabledColumn].WorkMaxX + tbl.CellPaddingX + tbl.OuterPaddingX - border_size_outer_w)
+        end
+        if tbl.ResizedColumn ~= -1 then
+            max_pos_x = ImMax(max_pos_x, tbl.ResizeLockMinContentsX2)
+        end
+        inner_window.DC.CursorMaxPos.x = max_pos_x + tbl.TempData.AngledHeadersExtraWidth
+    end
+    if bit.band(flags, ImGuiTableFlags.NoClip) == 0 then
+        inner_window.DrawList:PopClipRect()
+    end
+    ImRect_CopyFromV4(inner_window.ClipRect, inner_window.DrawList._ClipRectStack:back())
+    if bit.band(flags, ImGuiTableFlags.Borders) ~= 0 then
+        ImGui.TableDrawBorders(tbl)
+    end
+
+    local splitter = tbl.DrawSplitter
+    splitter:SetCurrentChannel(inner_window.DrawList, 0)
+    if bit.band(tbl.Flags, ImGuiTableFlags.NoClip) == 0 then
+        ImGui.TableMergeDrawChannels(tbl)
+    end
+    splitter:Merge(inner_window.DrawList)
+
+    local auto_fit_width_for_fixed = 0.0
+    local auto_fit_width_for_stretched = 0.0
+    local auto_fit_width_for_stretched_min = 0.0
+    for column_n = 1, tbl.ColumnsCount do
+        if IM_BITARRAY_TESTBIT(tbl.EnabledMaskByIndex, column_n - 1) then
+            local column = tbl.Columns[column_n]
+            local column_width_request = (bit.band(column.Flags, ImGuiTableColumnFlags.WidthFixed) ~= 0 and bit.band(column.Flags, ImGuiTableColumnFlags.NoResize) == 0) and column.WidthRequest or ImGui.TableGetColumnWidthAuto(tbl, column)
+            if bit.band(column.Flags, ImGuiTableColumnFlags.WidthFixed) ~= 0 then
+                auto_fit_width_for_fixed = auto_fit_width_for_fixed + column_width_request
+            else
+                auto_fit_width_for_stretched = auto_fit_width_for_stretched + column_width_request
+            end
+            if bit.band(column.Flags, ImGuiTableColumnFlags.WidthStretch) ~= 0 and bit.band(column.Flags, ImGuiTableColumnFlags.NoResize) ~= 0 then
+                auto_fit_width_for_stretched_min = ImMax(auto_fit_width_for_stretched_min, column_width_request / (column.StretchWeight / tbl.ColumnsStretchSumWeights))
+            end
+        end
+    end
+    local width_spacings = (tbl.OuterPaddingX * 2.0) + (tbl.CellSpacingX1 + tbl.CellSpacingX2) * (tbl.ColumnsEnabledCount - 1)
+    tbl.ColumnsAutoFitWidth = width_spacings + (tbl.CellPaddingX * 2.0) * tbl.ColumnsEnabledCount + auto_fit_width_for_fixed + ImMax(auto_fit_width_for_stretched, auto_fit_width_for_stretched_min)
+
+    if bit.band(tbl.Flags, ImGuiTableFlags.ScrollX) == 0 and inner_window ~= outer_window then
+        inner_window.Scroll.x = 0.0
+    elseif tbl.LastResizedColumn ~= -1 and tbl.ResizedColumn == -1 and inner_window.ScrollbarX and tbl.InstanceInteracted == tbl.InstanceCurrent then
+        local neighbor_width_to_keep_visible = tbl.MinColumnWidth + tbl.CellPaddingX * 2.0
+        local column = tbl.Columns[tbl.LastResizedColumn]
+        if column.MaxX < tbl.InnerClipRect.Min.x then
+            ImGui.SetScrollFromPosX(inner_window, column.MaxX - inner_window.Pos.x - neighbor_width_to_keep_visible, 1.0)
+        elseif column.MaxX > tbl.InnerClipRect.Max.x then
+            ImGui.SetScrollFromPosX(inner_window, column.MaxX - inner_window.Pos.x + neighbor_width_to_keep_visible, 1.0)
+        end
+    end
+    if tbl.ResizedColumn ~= -1 and tbl.InstanceCurrent == tbl.InstanceInteracted then
+        local column = tbl.Columns[tbl.ResizedColumn]
+        local new_x2 = g.IO.MousePos.x - g.ActiveIdClickOffset.x + math.floor(TABLE_RESIZE_SEPARATOR_HALF_THICKNESS * g.CurrentDpiScale)
+        local new_width = ImTrunc(new_x2 - column.MinX - tbl.CellSpacingX1 - tbl.CellPaddingX * 2.0)
+        tbl.ResizedColumnNextWidth = new_width
+    end
+    tbl.IsActiveIdInTable = g.ActiveIdIsAlive ~= 0 and tbl.IsActiveIdAliveBeforeTable == false
+
+    IM_ASSERT_USER_ERROR(inner_window.IDStack:back() == table_instance.TableInstanceID, "Mismatching PushID/PopID!")
+    IM_ASSERT_USER_ERROR(outer_window.DC.ItemWidthStack.Size >= temp_data.HostBackupItemWidthStackSize, "Too many PopItemWidth!")
+    if tbl.InstanceCurrent > 0 then
+        ImGui.PopID()
+    end
+    ImGui.PopID()
+
+    local backup_outer_max_pos = ImVec2()
+    ImVec2_Copy(backup_outer_max_pos, outer_window.DC.CursorMaxPos)
+    ImRect_Copy(inner_window.WorkRect, temp_data.HostBackupWorkRect)
+    ImRect_Copy(inner_window.ParentWorkRect, temp_data.HostBackupParentWorkRect)
+    inner_window.SkipItems = tbl.HostSkipItems
+    ImVec2_Copy(outer_window.DC.CursorPos, tbl.OuterRect.Min)
+    outer_window.DC.ItemWidth = temp_data.HostBackupItemWidth
+    outer_window.DC.ItemWidthStack.Size = temp_data.HostBackupItemWidthStackSize
+    outer_window.DC.ColumnsOffset.x = temp_data.HostBackupColumnsOffset.x
+
+    if inner_window ~= outer_window then
+        local backup_nav_layers_active_mask = inner_window.DC.NavLayersActiveMask
+        inner_window.DC.NavLayersActiveMask = bit.bor(inner_window.DC.NavLayersActiveMask, bit.lshift(1, tbl.NavLayer))
+        g.CurrentTable = nil
+        ImGui.EndChild()
+        g.CurrentTable = tbl
+        inner_window.DC.NavLayersActiveMask = backup_nav_layers_active_mask
+    else
+        inner_window.DC.TreeDepth = inner_window.DC.TreeDepth - 1
+        ImGui.ItemSize(tbl.OuterRect:GetSize())
+        ImGui.ItemAdd(tbl.OuterRect, 0)
+    end
+
+    if bit.band(tbl.Flags, ImGuiTableFlags.NoHostExtendX) ~= 0 then
+        IM_ASSERT(bit.band(tbl.Flags, ImGuiTableFlags.ScrollX) == 0)
+        outer_window.DC.CursorMaxPos.x = ImMax(backup_outer_max_pos.x, tbl.OuterRect.Min.x + tbl.ColumnsAutoFitWidth)
+    elseif temp_data.UserOuterSize.x <= 0.0 then
+        local outer_content_max_x = tbl.OuterRect.Min.x + tbl.ColumnsAutoFitWidth
+        local decoration_size = tbl.TempData.AngledHeadersExtraWidth + (inner_window ~= outer_window and inner_window.ScrollbarSizes.x or 0.0)
+        outer_window.DC.IdealMaxPos.x = ImMax(outer_window.DC.IdealMaxPos.x, outer_content_max_x + decoration_size - temp_data.UserOuterSize.x)
+        outer_window.DC.CursorMaxPos.x = ImMax(backup_outer_max_pos.x, ImMin(tbl.OuterRect.Max.x, outer_content_max_x + decoration_size))
+    else
+        outer_window.DC.CursorMaxPos.x = ImMax(backup_outer_max_pos.x, tbl.OuterRect.Max.x)
+    end
+    if temp_data.UserOuterSize.y <= 0.0 then
+        local outer_content_size_y = inner_window == outer_window and (inner_content_max_y - tbl.InnerRect.Min.y) or (inner_content_max_y - inner_window.DC.CursorStartPos.y)
+        local outer_content_max_y = tbl.OuterRect.Min.y + outer_content_size_y
+        local decoration_size = inner_window ~= outer_window and inner_window.ScrollbarSizes.y or 0.0
+        outer_window.DC.IdealMaxPos.y = ImMax(outer_window.DC.IdealMaxPos.y, outer_content_max_y + decoration_size - temp_data.UserOuterSize.y)
+        outer_window.DC.CursorMaxPos.y = ImMax(backup_outer_max_pos.y, ImMin(tbl.OuterRect.Max.y, outer_content_max_y + decoration_size))
+    else
+        outer_window.DC.CursorMaxPos.y = ImMax(backup_outer_max_pos.y, tbl.OuterRect.Max.y)
+    end
+
+    if tbl.IsSettingsDirty then
+        ImGui.TableSaveSettings(tbl)
+    end
+    tbl.IsInitializing = false
+
+    IM_ASSERT(g.CurrentWindow == outer_window and g.CurrentTable == tbl)
+    IM_ASSERT(g.TablesTempDataStacked > 0)
+    g.TablesTempDataStacked = g.TablesTempDataStacked - 1
+    temp_data = nil
+    if g.TablesTempDataStacked > 0 then
+        temp_data = g.TablesTempData.Data[g.TablesTempDataStacked]
+    end
+    g.CurrentTable = nil
+    if temp_data ~= nil and temp_data.WindowID == outer_window.ID then
+        g.CurrentTable = ImPool.GetByKey(g.Tables, temp_data.TableIndex)
+    end
+    if g.CurrentTable ~= nil then
+        g.CurrentTable.TempData = temp_data
+        g.CurrentTable.DrawSplitter = temp_data.DrawSplitter
+        outer_window.DC.CurrentTableIdx = g.CurrentTable.ID
+    else
+        outer_window.DC.CurrentTableIdx = nil
+    end
+    ImGui.NavUpdateCurrentWindowIsScrollPushableX()
 end
 
 --- @param tbl       ImGuiTable
@@ -1742,6 +2192,106 @@ function ImGui.TablePopColumnChannel()
     local column = tbl.Columns[tbl.CurrentColumn]
     ImGui.SetWindowClipRectBeforeSetChannel(window, column.ClipRect)
     tbl.DrawSplitter:SetCurrentChannel(window.DrawList, column.DrawChannelCurrent)
+end
+
+--- @param tbl      ImGuiTable
+--- @param order_n  int # 1-based
+--- @param column_n int # 1-based
+--- @return ImU32
+local function TableGetColumnBorderCol(tbl, order_n, column_n)
+    local is_hovered = tbl.HoveredColumnBorder == column_n
+    local is_resized = tbl.ResizedColumn == column_n and tbl.InstanceInteracted == tbl.InstanceCurrent
+    local is_frozen_separator = tbl.FreezeColumnsCount == order_n
+    if is_resized or is_hovered then
+        return ImGui.GetColorU32(is_resized and ImGuiCol.SeparatorActive or ImGuiCol.SeparatorHovered)
+    end
+    if is_frozen_separator or bit.band(tbl.Flags, bit.bor(ImGuiTableFlags.NoBordersInBody, ImGuiTableFlags.NoBordersInBodyUntilResize)) ~= 0 then
+        return tbl.BorderColorStrong
+    end
+    return tbl.BorderColorLight
+end
+
+--- @param tbl ImGuiTable
+function ImGui.TableDrawBorders(tbl)
+    local inner_window = tbl.InnerWindow
+    if not tbl.OuterWindow.ClipRect:Overlaps(tbl.OuterRect) then
+        return
+    end
+    local inner_drawlist = inner_window.DrawList
+    tbl.DrawSplitter:SetCurrentChannel(inner_drawlist, 0)
+    inner_drawlist:PushClipRect(tbl.OuterWindow.ClipRect.Min, tbl.OuterWindow.ClipRect.Max, false)
+
+    local border_size_outer_w = bit.band(tbl.Flags, ImGuiTableFlags.BordersOuterV) ~= 0 and tbl.BorderSize or 0.0
+    local border_size_outer_h = bit.band(tbl.Flags, ImGuiTableFlags.BordersOuterH) ~= 0 and tbl.BorderSize or 0.0
+    local border_size_inner = tbl.BorderSize
+    local draw_y2_limit = tbl.OuterWindow.ClipRect.Max.y + (2.0 * ImMax(border_size_outer_h, inner_drawlist._FringeScale))
+    if bit.band(tbl.Flags, ImGuiTableFlags.BordersOuter) ~= 0 then
+        local outer_border = ImRect()
+        ImRect_Copy(outer_border, tbl.OuterRect)
+        outer_border.Max.y = ImMin(outer_border.Max.y, draw_y2_limit)
+        local outer_col = tbl.BorderColorStrong
+        if bit.band(tbl.Flags, ImGuiTableFlags.BordersOuter) == ImGuiTableFlags.BordersOuter then
+            inner_drawlist:AddRect(outer_border.Min, outer_border.Max, outer_col, 0.0, border_size_outer_w)
+        elseif bit.band(tbl.Flags, ImGuiTableFlags.BordersOuterV) ~= 0 then
+            inner_drawlist:AddLineV(outer_border.Min.x, outer_border.Min.y, outer_border.Max.y, outer_col, border_size_outer_w)
+            inner_drawlist:AddLineV(outer_border.Max.x - border_size_outer_w, outer_border.Min.y, outer_border.Max.y, outer_col, border_size_outer_w)
+        elseif bit.band(tbl.Flags, ImGuiTableFlags.BordersOuterH) ~= 0 then
+            inner_drawlist:AddLineH(outer_border.Min.x, outer_border.Max.x, outer_border.Min.y, outer_col, border_size_outer_h)
+            inner_drawlist:AddLineH(outer_border.Min.x, outer_border.Max.x, outer_border.Max.y - border_size_outer_h, outer_col, border_size_outer_h)
+        end
+    end
+
+    local table_instance = ImGui.TableGetInstanceData(tbl, tbl.InstanceCurrent)
+    local draw_y1 = ImMax(tbl.InnerRect.Min.y, (tbl.FreezeRowsCount >= 1 and tbl.InnerRect.Min.y or tbl.WorkRect.Min.y) + tbl.AngledHeadersHeight) + (bit.band(tbl.Flags, ImGuiTableFlags.BordersOuterH) ~= 0 and border_size_outer_h or 0.0)
+    local draw_y2_body = ImMin(tbl.InnerRect.Max.y - border_size_outer_h, draw_y2_limit)
+    local draw_y2_head = tbl.IsUsingHeaders and ImMin(draw_y2_body, (tbl.FreezeRowsCount >= 1 and tbl.InnerRect.Min.y or tbl.WorkRect.Min.y) + table_instance.LastTopHeadersRowHeight) or draw_y1
+    if bit.band(tbl.Flags, ImGuiTableFlags.BordersInnerV) ~= 0 then
+        for order_n = 1, tbl.ColumnsCount do
+            if not IM_BITARRAY_TESTBIT(tbl.EnabledMaskByDisplayOrder, order_n - 1) then
+                goto __CONTINUE__
+            end
+            local column_n = tbl.DisplayOrderToIndex[order_n]
+            local column = tbl.Columns[column_n]
+            local is_hovered = tbl.HoveredColumnBorder == column_n
+            local is_resized = tbl.ResizedColumn == column_n and tbl.InstanceInteracted == tbl.InstanceCurrent
+            local is_resizable = bit.band(column.Flags, bit.bor(ImGuiTableColumnFlags.NoResize, ImGuiTableColumnFlags.NoDirectResize_)) == 0
+            local is_frozen_separator = tbl.FreezeColumnsCount == order_n
+            local draw_x2 = column.MaxX
+            if draw_x2 >= tbl.InnerClipRect.Max.x and draw_x2 - 1.0 <= tbl.InnerClipRect.Max.x then
+                draw_x2 = tbl.InnerClipRect.Max.x
+            end
+            if draw_x2 >= tbl.InnerClipRect.Max.x and not is_resized and not is_hovered then
+                goto __CONTINUE__
+            end
+            if column.NextEnabledColumn == -1 and not is_resizable then
+                if bit.band(tbl.Flags, ImGuiTableFlags.SizingMask_) ~= ImGuiTableFlags.SizingFixedSame or bit.band(tbl.Flags, ImGuiTableFlags.NoHostExtendX) ~= 0 then
+                    goto __CONTINUE__
+                end
+            end
+            if draw_x2 <= column.ClipRect.Min.x then
+                goto __CONTINUE__
+            end
+            local draw_y2 = draw_y2_head
+            if is_frozen_separator then
+                draw_y2 = draw_y2_body
+            elseif bit.band(tbl.Flags, ImGuiTableFlags.NoBordersInBodyUntilResize) ~= 0 and (is_hovered or is_resized) then
+                draw_y2 = draw_y2_body
+            elseif bit.band(tbl.Flags, bit.bor(ImGuiTableFlags.NoBordersInBodyUntilResize, ImGuiTableFlags.NoBordersInBody)) == 0 then
+                draw_y2 = draw_y2_body
+            end
+            if draw_y2 > draw_y1 then
+                inner_drawlist:AddLineV(draw_x2, draw_y1, draw_y2, TableGetColumnBorderCol(tbl, order_n, column_n), border_size_inner)
+            end
+            :: __CONTINUE__ ::
+        end
+    end
+    if bit.band(tbl.Flags, ImGuiTableFlags.BordersInnerH) ~= 0 and tbl.RowPosY2 < tbl.OuterRect.Max.y then
+        local border_y = tbl.RowPosY2
+        if border_y >= tbl.BgClipRect.Min.y and border_y < tbl.BgClipRect.Max.y then
+            inner_drawlist:AddLineH(tbl.BorderX1, tbl.BorderX2, border_y, tbl.BorderColorLight, border_size_inner)
+        end
+    end
+    inner_drawlist:PopClipRect()
 end
 
 --- @param tbl ImGuiTable

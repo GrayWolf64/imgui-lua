@@ -2396,6 +2396,10 @@ end
 --- @field SettingsDirtyTimer                 float
 --- @field SettingsTables                     ImVector<ImGuiTableSettings>
 --- @field CurrentTable                       ImGuiTable?
+--- @field TablesTempDataStacked              int
+--- @field TablesTempData                     ImVector<ImGuiTableTempData>
+--- @field Tables                             ImPool<ImGuiTable>
+--- @field TablesLastTimeActive               table<ImGuiID, float>
 --- @field DrawChannelsTempMergeBuffer        ImVector<ImDrawChannel>
 --- @field BoxSelectState                     ImGuiBoxSelectState
 --- @field DragDropPayload                    ImGuiPayload
@@ -2718,6 +2722,10 @@ function ImGuiContext(shared_font_atlas) -- TODO: tidy up / complete this struct
         ShrinkWidthBuffer = ImVector(ImGuiShrinkWidthItem),
 
         CurrentTable = nil,
+        TablesTempDataStacked = 0,
+        TablesTempData = ImVector(ImGuiTableTempData),
+        Tables = {},
+        TablesLastTimeActive = {},
         DrawChannelsTempMergeBuffer = ImVector(ImDrawChannel),
 
         BoxSelectState = ImGuiBoxSelectState(),
@@ -3399,7 +3407,7 @@ end
 
 --- @class (exact) ImGuiTableTempData
 --- @field WindowID                     ImGuiID
---- @field TableIndex                   int
+--- @field TableIndex                   ImGuiID # LUA: ID replaces pool index
 --- @field LastTimeActive               float
 --- @field AngledHeadersExtraWidth      float
 --- @field BorderOuterSizes             ImRect
@@ -3606,6 +3614,7 @@ end
 --- @field TreeRecordsClippedNodesY2Mask ImU32
 --- @field StateStorage                  ImGuiStorage<int>?
 --- @field ChildWindows                  ImVector<ImGuiWindow>
+--- @field CurrentTableIdx               ImGuiID? # LUA: ID replaces pool index; nil denotes no table
 --- @field LayoutType                    ImGuiLayoutType
 --- @field ChildItemStatusFlags          ImGuiItemStatusFlags
 
@@ -3647,6 +3656,7 @@ local function ImGuiWindowTempData()
 
         ChildWindows = ImVector(),
         StateStorage = nil,
+        CurrentTableIdx = nil,
 
         LayoutType = nil,
         ChildItemStatusFlags = ImGuiItemStatusFlags.None
