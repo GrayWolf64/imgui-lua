@@ -3717,6 +3717,17 @@ function ImGui.IsMouseReleased(button, owner_id)
     return g.IO.MouseReleased[button] and ImGui.TestKeyOwner(ImGui.MouseButtonToKey(button), owner_id)
 end
 
+--- @param button    ImGuiMouseButton
+--- @param owner_id? ImGuiID
+--- @return bool
+function ImGui.IsMouseDoubleClicked(button, owner_id)
+    if owner_id == nil then owner_id = ImGuiKeyOwner_Any end
+
+    local g = GImGui
+    IM_ASSERT(button >= 0 and button < 3) -- IM_COUNTOF(g.IO.MouseDown)
+    return g.IO.MouseClickedCount[button] == 2 and ImGui.TestKeyOwner(ImGui.MouseButtonToKey(button), owner_id)
+end
+
 do
 
 local key_changed_mask = ImBitArray(ImGuiKey.NamedKey_COUNT)
