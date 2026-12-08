@@ -742,6 +742,15 @@ function IM_RECT:ClipWithFull(r)
     ImVec2_Copy(self[1], ImClamp(self[1], r[1], r[2])); ImVec2_Copy(self[2], ImClamp(self[2], r[1], r[2]))
 end
 
+--- @param inset_min ImVec2
+--- @param inset_max ImVec2
+function IM_RECT:ShrinkClamp(inset_min, inset_max)
+    self.Min.x = ImMin(self.Min.x + inset_min.x, self.Max.x)
+    self.Min.y = ImMin(self.Min.y + inset_min.y, self.Max.y)
+    self.Max.x = ImMax(self.Max.x - inset_max.x, self.Min.x)
+    self.Max.y = ImMax(self.Max.y - inset_max.y, self.Min.y)
+end
+
 --- @param p ImRect|ImVec2
 function IM_RECT:Add(p)
     if p.Min then
