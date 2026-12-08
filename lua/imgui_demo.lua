@@ -995,10 +995,1569 @@ local function DemoWindowPopups()
 
 end
 
-local function DemoWindowTables()
-    if not ImGui.CollapsingHeader("Tables & Columns") then
-        return
+local DemoWindowTables do
+
+local table_demo_state = { disable_indent = false }
+local MyItemColumnID = { ID = 0, Name = 1, Action = 2, Quantity = 3, Description = 4 }
+
+--- @class (exact) MyItem
+--- @field ID       int
+--- @field Name     string?
+--- @field Quantity int
+
+--- @return MyItem
+local function MyItem()
+    return { ID = 0, Name = nil, Quantity = 0 }
+end
+
+local s_current_sort_specs
+local function MyItem_CompareWithSortSpecs(a, b)
+    for n = 1, s_current_sort_specs.SpecsCount do
+        local sort_spec = s_current_sort_specs.Specs[n]
+        local delta = 0
+        if sort_spec.ColumnUserID == MyItemColumnID.ID then
+            delta = a.ID - b.ID
+        elseif sort_spec.ColumnUserID == MyItemColumnID.Name or sort_spec.ColumnUserID == MyItemColumnID.Description then
+            if a.Name ~= b.Name then delta = a.Name < b.Name and -1 or 1 end
+        elseif sort_spec.ColumnUserID == MyItemColumnID.Quantity then
+            delta = a.Quantity - b.Quantity
+        else
+            IM_ASSERT(false)
+        end
+        -- LUA: ImQsort expects a less-than predicate
+        if delta > 0 then return sort_spec.SortDirection ~= ImGuiSortDirection.Ascending end
+        if delta < 0 then return sort_spec.SortDirection == ImGuiSortDirection.Ascending end
     end
+    return a.ID < b.ID
+end
+
+local function MyItem_SortWithSortSpecs(sort_specs, items, items_count)
+    s_current_sort_specs = sort_specs
+    if items_count > 1 then
+        ImStd.ImQsort(items, 1, items_count, MyItem_CompareWithSortSpecs)
+    end
+    s_current_sort_specs = nil
+end
+
+local function PushStyleCompact()
+    local style = ImGui.GetStyle()
+    ImGui.PushStyleVarY(ImGuiStyleVar.FramePadding, math.floor(style.FramePadding.y * 0.60))
+    ImGui.PushStyleVarY(ImGuiStyleVar.ItemSpacing, math.floor(style.ItemSpacing.y * 0.60))
+end
+
+local function PopStyleCompact()
+    ImGui.PopStyleVar(2)
+end
+
+local policies = {
+    { Value = ImGuiTableFlags.None, Name = "Default", Tooltip = "Use default sizing policy:\n- ImGuiTableFlags_SizingFixedFit if ScrollX is on or if host window has ImGuiWindowFlags_AlwaysAutoResize.\n- ImGuiTableFlags_SizingStretchSame otherwise." },
+    { Value = ImGuiTableFlags.SizingFixedFit, Name = "ImGuiTableFlags_SizingFixedFit", Tooltip = "Columns default to _WidthFixed (if resizable) or _WidthAuto (if not resizable), matching contents width." },
+    { Value = ImGuiTableFlags.SizingFixedSame, Name = "ImGuiTableFlags_SizingFixedSame", Tooltip = "Columns are all the same width, matching the maximum contents width.\nImplicitly disable ImGuiTableFlags_Resizable and enable ImGuiTableFlags_NoKeepColumnsVisible." },
+    { Value = ImGuiTableFlags.SizingStretchProp, Name = "ImGuiTableFlags_SizingStretchProp", Tooltip = "Columns default to _WidthStretch with weights proportional to their widths." },
+    { Value = ImGuiTableFlags.SizingStretchSame, Name = "ImGuiTableFlags_SizingStretchSame", Tooltip = "Columns default to _WidthStretch with same weights." },
+}
+
+local function EditTableSizingFlags(flags)
+    local idx = 1
+    while idx <= #policies and policies[idx].Value ~= bit.band(flags, ImGuiTableFlags.SizingMask_) do
+        idx = idx + 1
+    end
+    local preview_text = idx <= #policies and string.sub(policies[idx].Name, idx > 1 and (#"ImGuiTableFlags" + 1) or 1) or ""
+    if ImGui.BeginCombo("Sizing Policy", preview_text) then
+        for n = 1, #policies do
+            if ImGui.Selectable(policies[n].Name, idx == n) then
+                flags = bit.bor(bit.band(flags, bit.bnot(ImGuiTableFlags.SizingMask_)), policies[n].Value)
+            end
+        end
+        ImGui.EndCombo()
+    end
+    ImGui.SameLine()
+    ImGui.TextDisabled("(?)")
+    if ImGui.BeginItemTooltip() then
+        ImGui.PushTextWrapPos(ImGui.GetFontSize() * 50.0)
+        for m = 1, #policies do
+            ImGui.Separator()
+            ImGui.Text("%s:", policies[m].Name)
+            ImGui.Separator()
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImGui.GetStyle().IndentSpacing * 0.5)
+            ImGui.TextUnformatted(policies[m].Tooltip)
+        end
+        ImGui.PopTextWrapPos()
+        ImGui.EndTooltip()
+    end
+    return flags
+end
+
+local function EditTableColumnsFlags(flags)
+    local pressed
+    pressed, flags = ImGui.CheckboxFlags("_Disabled", flags, ImGuiTableColumnFlags.Disabled); ImGui.SameLine(); HelpMarker("Master disable flag (also hide from context menu)")
+    pressed, flags = ImGui.CheckboxFlags("_DefaultHide", flags, ImGuiTableColumnFlags.DefaultHide)
+    pressed, flags = ImGui.CheckboxFlags("_DefaultSort", flags, ImGuiTableColumnFlags.DefaultSort)
+    pressed, flags = ImGui.CheckboxFlags("_WidthStretch", flags, ImGuiTableColumnFlags.WidthStretch)
+    if pressed then flags = bit.band(flags, bit.bnot(bit.bxor(ImGuiTableColumnFlags.WidthMask_, ImGuiTableColumnFlags.WidthStretch))) end
+    pressed, flags = ImGui.CheckboxFlags("_WidthFixed", flags, ImGuiTableColumnFlags.WidthFixed)
+    if pressed then flags = bit.band(flags, bit.bnot(bit.bxor(ImGuiTableColumnFlags.WidthMask_, ImGuiTableColumnFlags.WidthFixed))) end
+    pressed, flags = ImGui.CheckboxFlags("_NoResize", flags, ImGuiTableColumnFlags.NoResize)
+    pressed, flags = ImGui.CheckboxFlags("_NoReorder", flags, ImGuiTableColumnFlags.NoReorder)
+    pressed, flags = ImGui.CheckboxFlags("_NoHide", flags, ImGuiTableColumnFlags.NoHide)
+    pressed, flags = ImGui.CheckboxFlags("_NoClip", flags, ImGuiTableColumnFlags.NoClip)
+    pressed, flags = ImGui.CheckboxFlags("_NoSort", flags, ImGuiTableColumnFlags.NoSort)
+    pressed, flags = ImGui.CheckboxFlags("_NoSortAscending", flags, ImGuiTableColumnFlags.NoSortAscending)
+    pressed, flags = ImGui.CheckboxFlags("_NoSortDescending", flags, ImGuiTableColumnFlags.NoSortDescending)
+    pressed, flags = ImGui.CheckboxFlags("_NoHeaderLabel", flags, ImGuiTableColumnFlags.NoHeaderLabel)
+    pressed, flags = ImGui.CheckboxFlags("_NoHeaderWidth", flags, ImGuiTableColumnFlags.NoHeaderWidth)
+    pressed, flags = ImGui.CheckboxFlags("_PreferSortAscending", flags, ImGuiTableColumnFlags.PreferSortAscending)
+    pressed, flags = ImGui.CheckboxFlags("_PreferSortDescending", flags, ImGuiTableColumnFlags.PreferSortDescending)
+    pressed, flags = ImGui.CheckboxFlags("_IndentEnable", flags, ImGuiTableColumnFlags.IndentEnable); ImGui.SameLine(); HelpMarker("Default for column 1")
+    pressed, flags = ImGui.CheckboxFlags("_IndentDisable", flags, ImGuiTableColumnFlags.IndentDisable); ImGui.SameLine(); HelpMarker("Default for column >1")
+    pressed, flags = ImGui.CheckboxFlags("_AngledHeader", flags, ImGuiTableColumnFlags.AngledHeader)
+    return flags
+end
+
+local function ShowTableColumnsStatusFlags(flags)
+    local unused
+    unused, flags = ImGui.CheckboxFlags("_IsEnabled", flags, ImGuiTableColumnFlags.IsEnabled)
+    unused, flags = ImGui.CheckboxFlags("_IsVisible", flags, ImGuiTableColumnFlags.IsVisible)
+    unused, flags = ImGui.CheckboxFlags("_IsSorted", flags, ImGuiTableColumnFlags.IsSorted)
+    unused, flags = ImGui.CheckboxFlags("_IsHovered", flags, ImGuiTableColumnFlags.IsHovered)
+end
+
+local template_items_names = {
+    "Banana", "Apple", "Cherry", "Watermelon", "Grapefruit", "Strawberry", "Mango",
+    "Kiwi", "Orange", "Pineapple", "Blueberry", "Plum", "Coconut", "Pear", "Apricot",
+}
+
+-- Dummy file-system tree; child indices refer to the 1-based nodes array
+local function DisplayNode(node, all_nodes, tree_node_flags_base)
+    ImGui.TableNextRow()
+    ImGui.TableNextColumn()
+    local is_folder = node.ChildCount > 0
+    local node_flags = tree_node_flags_base
+    if node ~= all_nodes[1] then
+        node_flags = bit.band(node_flags, bit.bnot(ImGuiTreeNodeFlags.LabelSpanAllColumns))
+    end
+    if is_folder then
+        local open = ImGui.TreeNodeEx(node.Name, node_flags)
+        if bit.band(node_flags, ImGuiTreeNodeFlags.LabelSpanAllColumns) == 0 then
+            ImGui.TableNextColumn()
+            ImGui.TextDisabled("--")
+            ImGui.TableNextColumn()
+            ImGui.TextUnformatted(node.Type)
+        end
+        if open then
+            for child_n = 0, node.ChildCount - 1 do
+                DisplayNode(all_nodes[node.ChildIdx + child_n], all_nodes, tree_node_flags_base)
+            end
+            ImGui.TreePop()
+        end
+    else
+        ImGui.TreeNodeEx(node.Name, bit.bor(node_flags, ImGuiTreeNodeFlags.Leaf, ImGuiTreeNodeFlags.Bullet, ImGuiTreeNodeFlags.NoTreePushOnOpen))
+        ImGui.TableNextColumn()
+        ImGui.Text("%d", node.Size)
+        ImGui.TableNextColumn()
+        ImGui.TextUnformatted(node.Type)
+    end
+end
+
+function DemoWindowTables()
+    if not ImGui.CollapsingHeader("Tables & Columns") then return end
+    local TEXT_BASE_WIDTH = ImGui.CalcTextSize("A").x
+    local TEXT_BASE_HEIGHT = ImGui.GetTextLineHeightWithSpacing()
+    ImGui.PushID("Tables")
+    local open_action = -1
+    if ImGui.Button("Expand all") then open_action = 1 end
+    ImGui.SameLine()
+    if ImGui.Button("Collapse all") then open_action = 0 end
+    ImGui.SameLine()
+    local unused
+    unused, table_demo_state.disable_indent = ImGui.Checkbox("Disable tree indentation", table_demo_state.disable_indent)
+    ImGui.SameLine()
+    HelpMarker("Disable the indenting of tree nodes so demo tables can use the full window width.")
+    ImGui.Separator()
+    if table_demo_state.disable_indent then ImGui.PushStyleVar(ImGuiStyleVar.IndentSpacing, 0.0) end
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Basic") then
+        HelpMarker("Using TableNextRow() + calling TableSetColumnIndex() _before_ each cell, in a loop.")
+        if ImGui.BeginTable("table1", 3) then
+            for row = 0, 3 do
+                ImGui.TableNextRow()
+                for column = 0, 2 do
+                    ImGui.TableSetColumnIndex(column + 1)
+                    ImGui.Text("Row %d Column %d", row, column)
+                end
+            end
+            ImGui.EndTable()
+        end
+        HelpMarker("Using TableNextRow() + calling TableNextColumn() _before_ each cell, manually.")
+        if ImGui.BeginTable("table2", 3) then
+            for row = 0, 3 do
+                ImGui.TableNextRow()
+                ImGui.TableNextColumn()
+                ImGui.Text("Row %d", row)
+                ImGui.TableNextColumn()
+                ImGui.Text("Some contents")
+                ImGui.TableNextColumn()
+                ImGui.Text("123.456")
+            end
+            ImGui.EndTable()
+        end
+        HelpMarker("Only using TableNextColumn(), which tends to be convenient for tables where every cell contains " ..
+            "the same type of contents.\n This is also more similar to the old NextColumn() function of the " ..
+            "Columns API, and provided to facilitate the Columns->Tables API transition.")
+        if ImGui.BeginTable("table3", 3) then
+            for item = 0, 13 do
+                ImGui.TableNextColumn()
+                ImGui.Text("Item %d", item)
+            end
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Borders, background") then
+        if table_demo_state.borders == nil then
+            table_demo_state.borders = { flags = bit.bor(ImGuiTableFlags.Borders, ImGuiTableFlags.RowBg), display_headers = false, contents_type = 0 }
+        end
+        local static = table_demo_state.borders
+        local pressed
+        PushStyleCompact()
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_RowBg", static.flags, ImGuiTableFlags.RowBg)
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_Borders", static.flags, ImGuiTableFlags.Borders)
+        ImGui.SameLine(); HelpMarker("ImGuiTableFlags_Borders\n = ImGuiTableFlags_BordersInnerV\n | ImGuiTableFlags_BordersOuterV\n | ImGuiTableFlags_BordersInnerH\n | ImGuiTableFlags_BordersOuterH")
+        ImGui.Indent()
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_BordersH", static.flags, ImGuiTableFlags.BordersH)
+        ImGui.Indent()
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_BordersOuterH", static.flags, ImGuiTableFlags.BordersOuterH)
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_BordersInnerH", static.flags, ImGuiTableFlags.BordersInnerH)
+        ImGui.Unindent()
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_BordersV", static.flags, ImGuiTableFlags.BordersV)
+        ImGui.Indent()
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_BordersOuterV", static.flags, ImGuiTableFlags.BordersOuterV)
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_BordersInnerV", static.flags, ImGuiTableFlags.BordersInnerV)
+        ImGui.Unindent()
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_BordersOuter", static.flags, ImGuiTableFlags.BordersOuter)
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_BordersInner", static.flags, ImGuiTableFlags.BordersInner)
+        ImGui.Unindent()
+        ImGui.AlignTextToFramePadding(); ImGui.Text("Cell contents:")
+        ImGui.SameLine(); pressed, static.contents_type = ImGui.RadioButton("Text", static.contents_type, 0)
+        ImGui.SameLine(); pressed, static.contents_type = ImGui.RadioButton("FillButton", static.contents_type, 1)
+        pressed, static.display_headers = ImGui.Checkbox("Display headers", static.display_headers)
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_PadOuterX", static.flags, ImGuiTableFlags.PadOuterX)
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_NoBordersInBody", static.flags, ImGuiTableFlags.NoBordersInBody)
+        ImGui.SameLine(); HelpMarker("Disable vertical borders in columns Body (borders will always appear in Headers)")
+        PopStyleCompact()
+        if ImGui.BeginTable("table1", 3, static.flags) then
+            if static.display_headers then
+                ImGui.TableSetupColumn("One")
+                ImGui.TableSetupColumn("Two")
+                ImGui.TableSetupColumn("Three")
+                ImGui.TableHeadersRow()
+            end
+            for row = 0, 4 do
+                ImGui.TableNextRow()
+                for column = 0, 2 do
+                    ImGui.TableSetColumnIndex(column + 1)
+                    local buf = string.format("Hello %d,%d", column, row)
+                    if static.contents_type == 0 then ImGui.TextUnformatted(buf)
+                    elseif static.contents_type == 1 then ImGui.Button(buf, ImVec2(-FLT_MIN, 0)) end
+                end
+            end
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Resizable, stretch") then
+        if table_demo_state.resizable_stretch == nil then
+            table_demo_state.resizable_stretch = { flags = bit.bor(ImGuiTableFlags.SizingStretchSame, ImGuiTableFlags.Resizable, ImGuiTableFlags.BordersOuter, ImGuiTableFlags.BordersV, ImGuiTableFlags.ContextMenuInBody) }
+        end
+        local static = table_demo_state.resizable_stretch
+        local pressed
+        PushStyleCompact()
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_Resizable", static.flags, ImGuiTableFlags.Resizable)
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_BordersV", static.flags, ImGuiTableFlags.BordersV)
+        ImGui.SameLine(); HelpMarker("Using the _Resizable flag automatically enables the _BordersInnerV flag as well, " ..
+            "this is why the resize borders are still showing when unchecking this.")
+        PopStyleCompact()
+        if ImGui.BeginTable("table1", 3, static.flags) then
+            for row = 0, 4 do
+                ImGui.TableNextRow()
+                for column = 0, 2 do
+                    ImGui.TableSetColumnIndex(column + 1)
+                    ImGui.Text("Hello %d,%d", column, row)
+                end
+            end
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Resizable, fixed") then
+        HelpMarker("Using _Resizable + _SizingFixedFit flags.\n" ..
+            "Fixed-width columns generally makes more sense if you want to use horizontal scrolling.\n\n" ..
+            "Double-click a column border to auto-fit the column to its contents.")
+        PushStyleCompact()
+        if table_demo_state.resizable_fixed == nil then
+            table_demo_state.resizable_fixed = { flags = bit.bor(ImGuiTableFlags.SizingFixedFit, ImGuiTableFlags.Resizable, ImGuiTableFlags.BordersOuter, ImGuiTableFlags.BordersV, ImGuiTableFlags.ContextMenuInBody) }
+        end
+        local static = table_demo_state.resizable_fixed
+        local pressed
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_NoHostExtendX", static.flags, ImGuiTableFlags.NoHostExtendX)
+        PopStyleCompact()
+        if ImGui.BeginTable("table1", 3, static.flags) then
+            for row = 0, 4 do
+                ImGui.TableNextRow()
+                for column = 0, 2 do
+                    ImGui.TableSetColumnIndex(column + 1)
+                    ImGui.Text("Hello %d,%d", column, row)
+                end
+            end
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Resizable, mixed") then
+        HelpMarker("Using TableSetupColumn() to alter resizing policy on a per-column basis.\n\n" ..
+            "When combining Fixed and Stretch columns, generally you only want one, maybe two trailing columns to use _WidthStretch.")
+        if table_demo_state.resizable_mixed == nil then
+            table_demo_state.resizable_mixed = { flags = bit.bor(ImGuiTableFlags.SizingFixedFit, ImGuiTableFlags.RowBg, ImGuiTableFlags.Borders, ImGuiTableFlags.Resizable, ImGuiTableFlags.Reorderable, ImGuiTableFlags.Hideable) }
+        end
+        local static = table_demo_state.resizable_mixed
+        if ImGui.BeginTable("table1", 3, static.flags) then
+            ImGui.TableSetupColumn("AAA", ImGuiTableColumnFlags.WidthFixed)
+            ImGui.TableSetupColumn("BBB", ImGuiTableColumnFlags.WidthFixed)
+            ImGui.TableSetupColumn("CCC", ImGuiTableColumnFlags.WidthStretch)
+            ImGui.TableHeadersRow()
+            for row = 0, 4 do
+                ImGui.TableNextRow()
+                for column = 0, 2 do
+                    ImGui.TableSetColumnIndex(column + 1)
+                    ImGui.Text("%s %d,%d", column == 2 and "Stretch" or "Fixed", column, row)
+                end
+            end
+            ImGui.EndTable()
+        end
+        if ImGui.BeginTable("table2", 6, static.flags) then
+            ImGui.TableSetupColumn("AAA", ImGuiTableColumnFlags.WidthFixed)
+            ImGui.TableSetupColumn("BBB", ImGuiTableColumnFlags.WidthFixed)
+            ImGui.TableSetupColumn("CCC", bit.bor(ImGuiTableColumnFlags.WidthFixed, ImGuiTableColumnFlags.DefaultHide))
+            ImGui.TableSetupColumn("DDD", ImGuiTableColumnFlags.WidthStretch)
+            ImGui.TableSetupColumn("EEE", ImGuiTableColumnFlags.WidthStretch)
+            ImGui.TableSetupColumn("FFF", bit.bor(ImGuiTableColumnFlags.WidthStretch, ImGuiTableColumnFlags.DefaultHide))
+            ImGui.TableHeadersRow()
+            for row = 0, 4 do
+                ImGui.TableNextRow()
+                for column = 0, 5 do
+                    ImGui.TableSetColumnIndex(column + 1)
+                    ImGui.Text("%s %d,%d", column >= 3 and "Stretch" or "Fixed", column, row)
+                end
+            end
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Reorderable, hideable, with headers") then
+        HelpMarker("Click and drag column headers to reorder columns.\n\nRight-click on a header to open a context menu.")
+        if table_demo_state.headers == nil then
+            table_demo_state.headers = { flags = bit.bor(ImGuiTableFlags.Resizable, ImGuiTableFlags.Reorderable, ImGuiTableFlags.Hideable, ImGuiTableFlags.BordersOuter, ImGuiTableFlags.BordersV) }
+        end
+        local static = table_demo_state.headers
+        local pressed
+        PushStyleCompact()
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_Resizable", static.flags, ImGuiTableFlags.Resizable)
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_Reorderable", static.flags, ImGuiTableFlags.Reorderable)
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_Hideable", static.flags, ImGuiTableFlags.Hideable)
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_NoBordersInBody", static.flags, ImGuiTableFlags.NoBordersInBody)
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_NoBordersInBodyUntilResize", static.flags, ImGuiTableFlags.NoBordersInBodyUntilResize)
+        ImGui.SameLine(); HelpMarker("Disable vertical borders in columns Body until hovered for resize (borders will always appear in Headers)")
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_HighlightHoveredColumn", static.flags, ImGuiTableFlags.HighlightHoveredColumn)
+        PopStyleCompact()
+        if ImGui.BeginTable("table1", 3, static.flags) then
+            ImGui.TableSetupColumn("One")
+            ImGui.TableSetupColumn("Two")
+            ImGui.TableSetupColumn("Three")
+            ImGui.TableHeadersRow()
+            for row = 0, 5 do
+                ImGui.TableNextRow()
+                for column = 0, 2 do
+                    ImGui.TableSetColumnIndex(column + 1)
+                    ImGui.Text("Hello %d,%d", column, row)
+                end
+            end
+            ImGui.EndTable()
+        end
+        if ImGui.BeginTable("table2", 3, bit.bor(static.flags, ImGuiTableFlags.SizingFixedFit), ImVec2(0, 0)) then
+            ImGui.TableSetupColumn("One")
+            ImGui.TableSetupColumn("Two")
+            ImGui.TableSetupColumn("Three")
+            ImGui.TableHeadersRow()
+            for row = 0, 5 do
+                ImGui.TableNextRow()
+                for column = 0, 2 do
+                    ImGui.TableSetColumnIndex(column + 1)
+                    ImGui.Text("Fixed %d,%d", column, row)
+                end
+            end
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Padding") then
+        HelpMarker("We often want outer padding activated when any using features which makes the edges of a column visible:\n" ..
+            "e.g.:\n- BorderOuterV\n- any form of row selection\n" ..
+            "Because of this, activating BorderOuterV sets the default to PadOuterX. " ..
+            "Using PadOuterX or NoPadOuterX you can override the default.\n\n" ..
+            "Actual padding values are using style.CellPadding.\n\n" ..
+            "In this demo we don't show horizontal borders to emphasize how they don't affect default horizontal padding.")
+        if table_demo_state.padding == nil then
+            table_demo_state.padding = {
+                flags1 = ImGuiTableFlags.BordersV, show_headers = false,
+                flags2 = bit.bor(ImGuiTableFlags.Borders, ImGuiTableFlags.RowBg),
+                cell_padding = ImVec2(0, 0), show_widget_frame_bg = false, text_bufs = {}, init = true
+            }
+        end
+        local static = table_demo_state.padding
+        local pressed
+        ImGui.PushID("flags1")
+        PushStyleCompact()
+        pressed, static.flags1 = ImGui.CheckboxFlags("ImGuiTableFlags_PadOuterX", static.flags1, ImGuiTableFlags.PadOuterX)
+        ImGui.SameLine(); HelpMarker("Enable outer-most padding (default if ImGuiTableFlags_BordersOuterV is set)")
+        pressed, static.flags1 = ImGui.CheckboxFlags("ImGuiTableFlags_NoPadOuterX", static.flags1, ImGuiTableFlags.NoPadOuterX)
+        ImGui.SameLine(); HelpMarker("Disable outer-most padding (default if ImGuiTableFlags_BordersOuterV is not set)")
+        pressed, static.flags1 = ImGui.CheckboxFlags("ImGuiTableFlags_NoPadInnerX", static.flags1, ImGuiTableFlags.NoPadInnerX)
+        ImGui.SameLine(); HelpMarker("Disable inner padding between columns (double inner padding if BordersOuterV is on, single inner padding if BordersOuterV is off)")
+        pressed, static.flags1 = ImGui.CheckboxFlags("ImGuiTableFlags_BordersOuterV", static.flags1, ImGuiTableFlags.BordersOuterV)
+        pressed, static.flags1 = ImGui.CheckboxFlags("ImGuiTableFlags_BordersInnerV", static.flags1, ImGuiTableFlags.BordersInnerV)
+        pressed, static.flags1 = ImGui.CheckboxFlags("ImGuiTableFlags_BordersH", static.flags1, ImGuiTableFlags.BordersH)
+        pressed, static.show_headers = ImGui.Checkbox("show_headers", static.show_headers)
+        PopStyleCompact()
+        ImGui.PopID()
+        if ImGui.BeginTable("table_padding", 3, static.flags1) then
+            if static.show_headers then
+                ImGui.TableSetupColumn("One")
+                ImGui.TableSetupColumn("Two")
+                ImGui.TableSetupColumn("Three")
+                ImGui.TableHeadersRow()
+            end
+            for row = 0, 4 do
+                ImGui.TableNextRow()
+                for column = 0, 2 do
+                    ImGui.TableSetColumnIndex(column + 1)
+                    if row == 0 then
+                        ImGui.Text("Avail %.2f", ImGui.GetContentRegionAvail().x)
+                    else
+                        local buf = string.format("Hello %d,%d", column, row)
+                        ImGui.Button(buf, ImVec2(-FLT_MIN, 0))
+                    end
+                end
+            end
+            ImGui.EndTable()
+        end
+        HelpMarker("Setting style.CellPadding to (0,0) or a custom value.")
+        PushStyleCompact()
+        pressed, static.flags2 = ImGui.CheckboxFlags("ImGuiTableFlags_Borders", static.flags2, ImGuiTableFlags.Borders)
+        pressed, static.flags2 = ImGui.CheckboxFlags("ImGuiTableFlags_BordersH", static.flags2, ImGuiTableFlags.BordersH)
+        pressed, static.flags2 = ImGui.CheckboxFlags("ImGuiTableFlags_BordersV", static.flags2, ImGuiTableFlags.BordersV)
+        pressed, static.flags2 = ImGui.CheckboxFlags("ImGuiTableFlags_BordersInner", static.flags2, ImGuiTableFlags.BordersInner)
+        pressed, static.flags2 = ImGui.CheckboxFlags("ImGuiTableFlags_BordersOuter", static.flags2, ImGuiTableFlags.BordersOuter)
+        pressed, static.flags2 = ImGui.CheckboxFlags("ImGuiTableFlags_RowBg", static.flags2, ImGuiTableFlags.RowBg)
+        pressed, static.flags2 = ImGui.CheckboxFlags("ImGuiTableFlags_Resizable", static.flags2, ImGuiTableFlags.Resizable)
+        pressed, static.show_widget_frame_bg = ImGui.Checkbox("show_widget_frame_bg", static.show_widget_frame_bg)
+        ImGui.SliderFloat2("CellPadding", static.cell_padding, 0, 10, "%.0f")
+        PopStyleCompact()
+        ImGui.PushStyleVar(ImGuiStyleVar.CellPadding, static.cell_padding)
+        if ImGui.BeginTable("table_padding_2", 3, static.flags2) then
+            if static.show_widget_frame_bg then ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 0)
+            else ImGui.PushStyleColor(ImGuiCol.FrameBg, 0) end
+            for cell = 0, 14 do
+                ImGui.TableNextColumn()
+                if static.init then
+                    static.text_bufs[cell + 1] = ImStr2Buf("edit me", 16)
+                end
+                ImGui.SetNextItemWidth(-FLT_MIN)
+                ImGui.PushID(cell)
+                ImGui.InputText("##cell", static.text_bufs[cell + 1], 16)
+                ImGui.PopID()
+            end
+            if static.show_widget_frame_bg then ImGui.PopStyleVar() else ImGui.PopStyleColor() end
+            static.init = false
+            ImGui.EndTable()
+        end
+        ImGui.PopStyleVar()
+        ImGui.TreePop()
+    end
+
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Sizing policies") then
+        if table_demo_state.sizing == nil then
+            table_demo_state.sizing = {
+                flags1 = bit.bor(ImGuiTableFlags.BordersV, ImGuiTableFlags.BordersOuterH, ImGuiTableFlags.RowBg, ImGuiTableFlags.ContextMenuInBody),
+                sizing_policy_flags = { ImGuiTableFlags.SizingFixedFit, ImGuiTableFlags.SizingFixedSame, ImGuiTableFlags.SizingStretchProp, ImGuiTableFlags.SizingStretchSame },
+                flags = bit.bor(ImGuiTableFlags.ScrollY, ImGuiTableFlags.Borders, ImGuiTableFlags.RowBg, ImGuiTableFlags.Resizable),
+                contents_type = 0, column_count = 3, text_buf = ImStr2Buf("", 32)
+            }
+        end
+        local static = table_demo_state.sizing
+        local pressed
+        PushStyleCompact()
+        pressed, static.flags1 = ImGui.CheckboxFlags("ImGuiTableFlags_Resizable", static.flags1, ImGuiTableFlags.Resizable)
+        pressed, static.flags1 = ImGui.CheckboxFlags("ImGuiTableFlags_NoHostExtendX", static.flags1, ImGuiTableFlags.NoHostExtendX)
+        PopStyleCompact()
+        for table_n = 0, 3 do
+            ImGui.PushID(table_n)
+            ImGui.SetNextItemWidth(TEXT_BASE_WIDTH * 30)
+            static.sizing_policy_flags[table_n + 1] = EditTableSizingFlags(static.sizing_policy_flags[table_n + 1])
+            if ImGui.BeginTable("table1", 3, bit.bor(static.sizing_policy_flags[table_n + 1], static.flags1)) then
+                for row = 0, 2 do
+                    ImGui.TableNextRow()
+                    ImGui.TableNextColumn(); ImGui.Text("Oh dear")
+                    ImGui.TableNextColumn(); ImGui.Text("Oh dear")
+                    ImGui.TableNextColumn(); ImGui.Text("Oh dear")
+                end
+                ImGui.EndTable()
+            end
+            if ImGui.BeginTable("table2", 3, bit.bor(static.sizing_policy_flags[table_n + 1], static.flags1)) then
+                for row = 0, 2 do
+                    ImGui.TableNextRow()
+                    ImGui.TableNextColumn(); ImGui.Text("AAAA")
+                    ImGui.TableNextColumn(); ImGui.Text("BBBBBBBB")
+                    ImGui.TableNextColumn(); ImGui.Text("CCCCCCCCCCCC")
+                end
+                ImGui.EndTable()
+            end
+            ImGui.PopID()
+        end
+        ImGui.Spacing()
+        ImGui.TextUnformatted("Advanced")
+        ImGui.SameLine()
+        HelpMarker("This section allows you to interact and see the effect of various sizing policies " ..
+            "depending on whether Scroll is enabled and the contents of your columns.")
+        PushStyleCompact()
+        ImGui.PushID("Advanced")
+        ImGui.PushItemWidth(TEXT_BASE_WIDTH * 30)
+        static.flags = EditTableSizingFlags(static.flags)
+        local contents_item = ImGui.Combo("Contents", static.contents_type + 1, "Show width\0Short Text\0Long Text\0Button\0Fill Button\0InputText\0")
+        static.contents_type = contents_item - 1
+        if static.contents_type == 4 then
+            ImGui.SameLine()
+            HelpMarker("Be mindful that using right-alignment (e.g. size.x = -FLT_MIN) creates a feedback loop " ..
+                "where contents width can feed into auto-column width can feed into contents width.")
+        end
+        static.column_count = ImGui.DragInt("Columns", static.column_count, 0.1, 1, 64, "%d", ImGuiSliderFlags.AlwaysClamp)
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_Resizable", static.flags, ImGuiTableFlags.Resizable)
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_PreciseWidths", static.flags, ImGuiTableFlags.PreciseWidths)
+        ImGui.SameLine(); HelpMarker("Disable distributing remainder width to stretched columns (width allocation on a 100-wide table with 3 columns: Without this flag: 33,33,34. With this flag: 33,33,33). With larger number of columns, resizing will appear to be less smooth.")
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_ScrollX", static.flags, ImGuiTableFlags.ScrollX)
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_ScrollY", static.flags, ImGuiTableFlags.ScrollY)
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_NoClip", static.flags, ImGuiTableFlags.NoClip)
+        ImGui.PopItemWidth()
+        ImGui.PopID()
+        PopStyleCompact()
+        if ImGui.BeginTable("table2", static.column_count, static.flags, ImVec2(0, TEXT_BASE_HEIGHT * 7)) then
+            for cell = 0, 10 * static.column_count - 1 do
+                ImGui.TableNextColumn()
+                local column = ImGui.TableGetColumnIndex() - 1
+                local row = ImGui.TableGetRowIndex()
+                ImGui.PushID(cell)
+                local label = string.format("Hello %d,%d", column, row)
+                if static.contents_type == 1 then ImGui.TextUnformatted(label)
+                elseif static.contents_type == 2 then ImGui.Text("Some %s text %d,%d\nOver two lines..", column == 0 and "long" or "longeeer", column, row)
+                elseif static.contents_type == 0 then ImGui.Text("W: %.1f", ImGui.GetContentRegionAvail().x)
+                elseif static.contents_type == 3 then ImGui.Button(label)
+                elseif static.contents_type == 4 then ImGui.Button(label, ImVec2(-FLT_MIN, 0))
+                elseif static.contents_type == 5 then
+                    ImGui.SetNextItemWidth(-FLT_MIN)
+                    ImGui.InputText("##", static.text_buf, 32)
+                end
+                ImGui.PopID()
+            end
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Vertical scrolling, with clipping") then
+        HelpMarker("Here we activate ScrollY, which will create a child window container to allow hosting scrollable contents.\n\n" ..
+            "We also demonstrate using ImGuiListClipper to virtualize the submission of many items.")
+        if table_demo_state.vertical == nil then
+            table_demo_state.vertical = { flags = bit.bor(ImGuiTableFlags.ScrollY, ImGuiTableFlags.RowBg, ImGuiTableFlags.BordersOuter, ImGuiTableFlags.BordersV, ImGuiTableFlags.Resizable, ImGuiTableFlags.Reorderable, ImGuiTableFlags.Hideable) }
+        end
+        local static = table_demo_state.vertical
+        local pressed
+        PushStyleCompact()
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_ScrollY", static.flags, ImGuiTableFlags.ScrollY)
+        PopStyleCompact()
+        local outer_size = ImVec2(0, TEXT_BASE_HEIGHT * 8)
+        if ImGui.BeginTable("table_scrolly", 3, static.flags, outer_size) then
+            ImGui.TableSetupScrollFreeze(0, 1)
+            ImGui.TableSetupColumn("One", ImGuiTableColumnFlags.None)
+            ImGui.TableSetupColumn("Two", ImGuiTableColumnFlags.None)
+            ImGui.TableSetupColumn("Three", ImGuiTableColumnFlags.None)
+            ImGui.TableHeadersRow()
+            local clipper = ImGuiListClipper()
+            clipper:Begin(1000)
+            while clipper:Step() do
+                for row = clipper.DisplayStart - 1, clipper.DisplayEnd - 2 do
+                    ImGui.TableNextRow()
+                    for column = 0, 2 do
+                        ImGui.TableSetColumnIndex(column + 1)
+                        ImGui.Text("Hello %d,%d", column, row)
+                    end
+                end
+            end
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Horizontal scrolling") then
+        HelpMarker("When ScrollX is enabled, the default sizing policy becomes ImGuiTableFlags_SizingFixedFit, " ..
+            "as automatically stretching columns doesn't make much sense with horizontal scrolling.\n\n" ..
+            "Also note that as of the current version, you will almost always want to enable ScrollY along with ScrollX, " ..
+            "because the container window won't automatically extend vertically to fix contents " ..
+            "(this may be improved in future versions).")
+        if table_demo_state.horizontal == nil then
+            table_demo_state.horizontal = {
+                flags = bit.bor(ImGuiTableFlags.ScrollX, ImGuiTableFlags.ScrollY, ImGuiTableFlags.RowBg, ImGuiTableFlags.BordersOuter, ImGuiTableFlags.BordersV, ImGuiTableFlags.Resizable, ImGuiTableFlags.Reorderable, ImGuiTableFlags.Hideable),
+                freeze_cols = 1, freeze_rows = 1,
+                flags2 = bit.bor(ImGuiTableFlags.SizingStretchSame, ImGuiTableFlags.ScrollX, ImGuiTableFlags.ScrollY, ImGuiTableFlags.BordersOuter, ImGuiTableFlags.RowBg, ImGuiTableFlags.ContextMenuInBody),
+                inner_width = 1000
+            }
+        end
+        local static = table_demo_state.horizontal
+        local pressed
+        PushStyleCompact()
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_Resizable", static.flags, ImGuiTableFlags.Resizable)
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_ScrollX", static.flags, ImGuiTableFlags.ScrollX)
+        pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags_ScrollY", static.flags, ImGuiTableFlags.ScrollY)
+        ImGui.SetNextItemWidth(ImGui.GetFrameHeight())
+        static.freeze_cols = ImGui.DragInt("freeze_cols", static.freeze_cols, 0.2, 0, 9, nil, ImGuiSliderFlags.NoInput)
+        ImGui.SetNextItemWidth(ImGui.GetFrameHeight())
+        static.freeze_rows = ImGui.DragInt("freeze_rows", static.freeze_rows, 0.2, 0, 9, nil, ImGuiSliderFlags.NoInput)
+        PopStyleCompact()
+        local outer_size = ImVec2(0, TEXT_BASE_HEIGHT * 8)
+        if ImGui.BeginTable("table_scrollx", 7, static.flags, outer_size) then
+            ImGui.TableSetupScrollFreeze(static.freeze_cols, static.freeze_rows)
+            ImGui.TableSetupColumn("Line #", ImGuiTableColumnFlags.NoHide)
+            ImGui.TableSetupColumn("One")
+            ImGui.TableSetupColumn("Two")
+            ImGui.TableSetupColumn("Three")
+            ImGui.TableSetupColumn("Four")
+            ImGui.TableSetupColumn("Five")
+            ImGui.TableSetupColumn("Six")
+            ImGui.TableHeadersRow()
+            for row = 0, 19 do
+                ImGui.TableNextRow()
+                for column = 0, 6 do
+                    local visible = ImGui.TableSetColumnIndex(column + 1)
+                    if visible or column == 0 then
+                        if column == 0 then ImGui.Text("Line %d", row)
+                        else ImGui.Text("Hello world %d,%d", column, row) end
+                    end
+                end
+            end
+            ImGui.EndTable()
+        end
+        ImGui.Spacing()
+        ImGui.TextUnformatted("Stretch + ScrollX")
+        ImGui.SameLine()
+        HelpMarker("Showcase using Stretch columns + ScrollX together: " ..
+            "this is rather unusual and only makes sense when specifying an 'inner_width' for the table!\n" ..
+            "Without an explicit value, inner_width is == outer_size.x and therefore using Stretch columns " ..
+            "along with ScrollX doesn't make sense.")
+        PushStyleCompact()
+        ImGui.PushID("flags3")
+        ImGui.PushItemWidth(TEXT_BASE_WIDTH * 30)
+        pressed, static.flags2 = ImGui.CheckboxFlags("ImGuiTableFlags_ScrollX", static.flags2, ImGuiTableFlags.ScrollX)
+        static.inner_width = ImGui.DragFloat("inner_width", static.inner_width, 1, 0, FLT_MAX, "%.1f")
+        ImGui.PopItemWidth()
+        ImGui.PopID()
+        PopStyleCompact()
+        if ImGui.BeginTable("table2", 7, static.flags2, outer_size, static.inner_width) then
+            for cell = 0, 139 do
+                ImGui.TableNextColumn()
+                ImGui.Text("Hello world %d,%d", ImGui.TableGetColumnIndex() - 1, ImGui.TableGetRowIndex())
+            end
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Columns flags") then
+        if table_demo_state.column_flags == nil then
+            table_demo_state.column_flags = {
+                column_flags = { ImGuiTableColumnFlags.DefaultSort, ImGuiTableColumnFlags.None, ImGuiTableColumnFlags.DefaultHide },
+                column_flags_out = { 0, 0, 0 },
+            }
+        end
+        local tbl = table_demo_state.column_flags
+        local column_count = 3
+        local column_names = { "One", "Two", "Three" }
+        -- Show input flags and the output from TableGetColumnFlags()
+        if ImGui.BeginTable("table_columns_flags_checkboxes", column_count, ImGuiTableFlags.None) then
+            PushStyleCompact()
+            for column = 1, column_count do
+                ImGui.TableNextColumn()
+                ImGui.PushID(column - 1)
+                ImGui.AlignTextToFramePadding()
+                ImGui.Text("'%s'", column_names[column])
+                ImGui.Spacing()
+                ImGui.Text("Input flags:")
+                tbl.column_flags[column] = EditTableColumnsFlags(tbl.column_flags[column])
+                ImGui.Spacing()
+                ImGui.Text("Output flags:")
+                ImGui.BeginDisabled()
+                ShowTableColumnsStatusFlags(tbl.column_flags_out[column])
+                ImGui.EndDisabled()
+                ImGui.PopID()
+            end
+            PopStyleCompact()
+            ImGui.EndTable()
+        end
+        -- Scrolling showcases the difference between IsEnabled and IsVisible
+        local flags = bit.bor(ImGuiTableFlags.SizingFixedFit, ImGuiTableFlags.ScrollX, ImGuiTableFlags.ScrollY,
+            ImGuiTableFlags.RowBg, ImGuiTableFlags.BordersOuter, ImGuiTableFlags.BordersV,
+            ImGuiTableFlags.Resizable, ImGuiTableFlags.Reorderable, ImGuiTableFlags.Hideable, ImGuiTableFlags.Sortable)
+        local outer_size = ImVec2(0, TEXT_BASE_HEIGHT * 9)
+        if ImGui.BeginTable("table_columns_flags", column_count, flags, outer_size) then
+            local has_angled_header = false
+            for column = 1, column_count do
+                has_angled_header = has_angled_header or bit.band(tbl.column_flags[column], ImGuiTableColumnFlags.AngledHeader) ~= 0
+                ImGui.TableSetupColumn(column_names[column], tbl.column_flags[column])
+            end
+            if has_angled_header then ImGui.TableAngledHeadersRow() end
+            ImGui.TableHeadersRow()
+            for column = 1, column_count do
+                tbl.column_flags_out[column] = ImGui.TableGetColumnFlags(column)
+            end
+            local indent_step = math.floor(math.floor(TEXT_BASE_WIDTH) / 2)
+            for row = 0, 7 do
+                ImGui.Indent(indent_step)
+                ImGui.TableNextRow()
+                for column = 1, column_count do
+                    ImGui.TableSetColumnIndex(column)
+                    ImGui.Text("%s %s", column == 1 and "Indented" or "Hello", ImGui.TableGetColumnName(column))
+                end
+            end
+            ImGui.Unindent(indent_step * 8)
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Columns widths") then
+        HelpMarker("Using TableSetupColumn() to setup default width.")
+        if table_demo_state.column_widths == nil then
+            table_demo_state.column_widths = { flags1 = bit.bor(ImGuiTableFlags.Borders, ImGuiTableFlags.NoBordersInBodyUntilResize), flags3 = ImGuiTableFlags.None }
+        end
+        local tbl = table_demo_state.column_widths
+        local pressed
+        PushStyleCompact()
+        pressed, tbl.flags1 = ImGui.CheckboxFlags("ImGuiTableFlags_Resizable", tbl.flags1, ImGuiTableFlags.Resizable)
+        pressed, tbl.flags1 = ImGui.CheckboxFlags("ImGuiTableFlags_NoBordersInBodyUntilResize", tbl.flags1, ImGuiTableFlags.NoBordersInBodyUntilResize)
+        PopStyleCompact()
+        if ImGui.BeginTable("table1", 4, tbl.flags1) then
+            ImGui.TableSetupColumn("one", ImGuiTableColumnFlags.WidthFixed, 100)
+            ImGui.TableSetupColumn("two", ImGuiTableColumnFlags.WidthFixed, 200)
+            ImGui.TableSetupColumn("three", ImGuiTableColumnFlags.WidthFixed)
+            ImGui.TableSetupColumn("four", ImGuiTableColumnFlags.WidthStretch)
+            ImGui.TableHeadersRow()
+            for row = 0, 3 do
+                ImGui.TableNextRow()
+                for column = 1, 4 do
+                    ImGui.TableNextColumn()
+                    if row == 0 then ImGui.Text("(w: %5.1f)", ImGui.GetContentRegionAvail().x)
+                    else ImGui.Text("Hello %d,%d", column - 1, row) end
+                end
+            end
+            ImGui.EndTable()
+        end
+        if ImGui.BeginTable("table2", 2, tbl.flags1) then
+            ImGui.TableSetupColumn("one", ImGuiTableColumnFlags.WidthStretch, 1)
+            ImGui.TableSetupColumn("two", ImGuiTableColumnFlags.WidthStretch, 2)
+            ImGui.TableHeadersRow()
+            for column = 1, 2 do
+                if ImGui.TableNextColumn() then ImGui.Text("Default weight %d%%", column % 2 == 0 and 200 or 100) end
+            end
+            ImGui.EndTable()
+        end
+        HelpMarker("Using TableSetupColumn() to setup explicit width.\n\nUnless _NoKeepColumnsVisible is set, " ..
+            "fixed columns with set width may still be shrunk down if there's not enough space in the host.")
+        PushStyleCompact()
+        pressed, tbl.flags3 = ImGui.CheckboxFlags("ImGuiTableFlags_NoKeepColumnsVisible", tbl.flags3, ImGuiTableFlags.NoKeepColumnsVisible)
+        pressed, tbl.flags3 = ImGui.CheckboxFlags("ImGuiTableFlags_BordersInnerV", tbl.flags3, ImGuiTableFlags.BordersInnerV)
+        pressed, tbl.flags3 = ImGui.CheckboxFlags("ImGuiTableFlags_BordersOuterV", tbl.flags3, ImGuiTableFlags.BordersOuterV)
+        PopStyleCompact()
+        if ImGui.BeginTable("table3", 4, tbl.flags3) then
+            ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, 100)
+            ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, TEXT_BASE_WIDTH * 15)
+            ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, TEXT_BASE_WIDTH * 30)
+            ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, TEXT_BASE_WIDTH * 15)
+            for row = 0, 4 do
+                ImGui.TableNextRow()
+                for column = 1, 4 do
+                    ImGui.TableSetColumnIndex(column)
+                    if row == 0 then ImGui.Text("(w: %5.1f)", ImGui.GetContentRegionAvail().x)
+                    else ImGui.Text("Hello %d,%d", column - 1, row) end
+                end
+            end
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Nested tables") then
+        HelpMarker("This demonstrates embedding a table into another table cell.")
+        if ImGui.BeginTable("table_nested1", 2, bit.bor(ImGuiTableFlags.Borders, ImGuiTableFlags.Resizable, ImGuiTableFlags.Reorderable, ImGuiTableFlags.Hideable)) then
+            ImGui.TableSetupColumn("A0")
+            ImGui.TableSetupColumn("A1")
+            ImGui.TableHeadersRow()
+            ImGui.TableNextColumn()
+            ImGui.Text("A0 Row 0")
+            do
+                local rows_height = TEXT_BASE_HEIGHT * 2 + ImGui.GetStyle().CellPadding.y * 2
+                if ImGui.BeginTable("table_nested2", 2, bit.bor(ImGuiTableFlags.Borders, ImGuiTableFlags.Resizable, ImGuiTableFlags.Reorderable, ImGuiTableFlags.Hideable)) then
+                    ImGui.TableSetupColumn("B0")
+                    ImGui.TableSetupColumn("B1")
+                    ImGui.TableHeadersRow()
+                    ImGui.TableNextRow(ImGuiTableRowFlags.None, rows_height)
+                    ImGui.TableNextColumn()
+                    ImGui.Text("B0 Row 0")
+                    ImGui.TableNextColumn()
+                    ImGui.Text("B1 Row 0")
+                    ImGui.TableNextRow(ImGuiTableRowFlags.None, rows_height)
+                    ImGui.TableNextColumn()
+                    ImGui.Text("B0 Row 1")
+                    ImGui.TableNextColumn()
+                    ImGui.Text("B1 Row 1")
+                    ImGui.EndTable()
+                end
+            end
+            ImGui.TableNextColumn(); ImGui.Text("A1 Row 0")
+            ImGui.TableNextColumn(); ImGui.Text("A0 Row 1")
+            ImGui.TableNextColumn(); ImGui.Text("A1 Row 1")
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Row height") then
+        HelpMarker("You can pass a 'min_row_height' to TableNextRow().\n\nRows are padded with 'style.CellPadding.y' on top and bottom, " ..
+            "so effectively the minimum row height will always be >= 'style.CellPadding.y * 2.0f'.\n\n" ..
+            "We cannot honor a _maximum_ row height as that would require a unique clipping rectangle per row.")
+        if ImGui.BeginTable("table_row_height", 1, ImGuiTableFlags.Borders) then
+            for row = 0, 7 do
+                local min_row_height = math.floor(TEXT_BASE_HEIGHT * 0.30 * row + ImGui.GetStyle().CellPadding.y * 2)
+                ImGui.TableNextRow(ImGuiTableRowFlags.None, min_row_height)
+                ImGui.TableNextColumn()
+                ImGui.Text("min_row_height = %.2f", min_row_height)
+            end
+            ImGui.EndTable()
+        end
+        HelpMarker("Showcase using SameLine(0,0) to share Current Line Height between cells.\n\n" ..
+            "Please note that Tables Row Height is not the same thing as Current Line Height, " ..
+            "as a table cell may contains multiple lines.")
+        if ImGui.BeginTable("table_share_lineheight", 2, ImGuiTableFlags.Borders) then
+            ImGui.TableNextRow()
+            ImGui.TableNextColumn()
+            ImGui.ColorButton("##1", ImVec4(0.13, 0.26, 0.40, 1), ImGuiColorEditFlags.None, ImVec2(40, 40))
+            ImGui.TableNextColumn()
+            ImGui.Text("Line 1")
+            ImGui.Text("Line 2")
+            ImGui.TableNextRow()
+            ImGui.TableNextColumn()
+            ImGui.ColorButton("##2", ImVec4(0.13, 0.26, 0.40, 1), ImGuiColorEditFlags.None, ImVec2(40, 40))
+            ImGui.TableNextColumn()
+            ImGui.SameLine(0, 0) -- Reuse line height from previous column
+            ImGui.Text("Line 1, with SameLine(0,0)")
+            ImGui.Text("Line 2")
+            ImGui.EndTable()
+        end
+        HelpMarker("Showcase altering CellPadding.y between rows. Note that CellPadding.x is locked for the entire table.")
+        if ImGui.BeginTable("table_changing_cellpadding_y", 1, ImGuiTableFlags.Borders) then
+            local style = ImGui.GetStyle()
+            for row = 0, 7 do
+                if row % 3 == 2 then ImGui.PushStyleVarY(ImGuiStyleVar.CellPadding, 20) end
+                ImGui.TableNextRow(ImGuiTableRowFlags.None)
+                ImGui.TableNextColumn()
+                ImGui.Text("CellPadding.y = %.2f", style.CellPadding.y)
+                if row % 3 == 2 then ImGui.PopStyleVar() end
+            end
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Outer size") then
+        ImGui.Text("Using NoHostExtendX and NoHostExtendY:")
+        PushStyleCompact()
+        if table_demo_state.outer_size == nil then
+            table_demo_state.outer_size = { flags = bit.bor(ImGuiTableFlags.Borders, ImGuiTableFlags.Resizable, ImGuiTableFlags.ContextMenuInBody, ImGuiTableFlags.RowBg, ImGuiTableFlags.SizingFixedFit, ImGuiTableFlags.NoHostExtendX) }
+        end
+        local tbl = table_demo_state.outer_size
+        local pressed
+        pressed, tbl.flags = ImGui.CheckboxFlags("ImGuiTableFlags_NoHostExtendX", tbl.flags, ImGuiTableFlags.NoHostExtendX)
+        ImGui.SameLine(); HelpMarker("Make outer width auto-fit to columns, overriding outer_size.x value.\n\nOnly available when ScrollX/ScrollY are disabled and Stretch columns are not used.")
+        pressed, tbl.flags = ImGui.CheckboxFlags("ImGuiTableFlags_NoHostExtendY", tbl.flags, ImGuiTableFlags.NoHostExtendY)
+        ImGui.SameLine(); HelpMarker("Make outer height stop exactly at outer_size.y (prevent auto-extending table past the limit).\n\nOnly available when ScrollX/ScrollY are disabled. Data below the limit will be clipped and not visible.")
+        PopStyleCompact()
+        local outer_size = ImVec2(0, TEXT_BASE_HEIGHT * 5.5)
+        if ImGui.BeginTable("table1", 3, tbl.flags, outer_size) then
+            for row = 0, 9 do
+                ImGui.TableNextRow()
+                for column = 1, 3 do
+                    ImGui.TableNextColumn()
+                    ImGui.Text("Cell %d,%d", column - 1, row)
+                end
+            end
+            ImGui.EndTable()
+        end
+        ImGui.SameLine()
+        ImGui.Text("Hello!")
+        ImGui.Spacing()
+        ImGui.Text("Using explicit size:")
+        if ImGui.BeginTable("table2", 3, bit.bor(ImGuiTableFlags.Borders, ImGuiTableFlags.RowBg), ImVec2(TEXT_BASE_WIDTH * 30, 0)) then
+            for row = 0, 4 do
+                ImGui.TableNextRow()
+                for column = 1, 3 do
+                    ImGui.TableNextColumn()
+                    ImGui.Text("Cell %d,%d", column - 1, row)
+                end
+            end
+            ImGui.EndTable()
+        end
+        ImGui.SameLine()
+        if ImGui.BeginTable("table3", 3, bit.bor(ImGuiTableFlags.Borders, ImGuiTableFlags.RowBg), ImVec2(TEXT_BASE_WIDTH * 30, 0)) then
+            local rows_height = TEXT_BASE_HEIGHT * 1.5 + ImGui.GetStyle().CellPadding.y * 2
+            for row = 0, 2 do
+                ImGui.TableNextRow(0, rows_height)
+                for column = 1, 3 do
+                    ImGui.TableNextColumn()
+                    ImGui.Text("Cell %d,%d", column - 1, row)
+                end
+            end
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Background color") then
+        if table_demo_state.background_color == nil then
+            table_demo_state.background_color = { flags = ImGuiTableFlags.RowBg, row_bg_type = 1, row_bg_target = 1, cell_bg_type = 1 }
+        end
+        local tbl = table_demo_state.background_color
+        local pressed
+        PushStyleCompact()
+        pressed, tbl.flags = ImGui.CheckboxFlags("ImGuiTableFlags_Borders", tbl.flags, ImGuiTableFlags.Borders)
+        pressed, tbl.flags = ImGui.CheckboxFlags("ImGuiTableFlags_RowBg", tbl.flags, ImGuiTableFlags.RowBg)
+        ImGui.SameLine(); HelpMarker("ImGuiTableFlags_RowBg automatically sets RowBg0 to alternative colors pulled from the Style.")
+        tbl.row_bg_type = ImGui.Combo("row bg type", tbl.row_bg_type + 1, "None\0Red\0Gradient\0") - 1
+        tbl.row_bg_target = ImGui.Combo("row bg target", tbl.row_bg_target + 1, "RowBg0\0RowBg1\0") - 1
+        ImGui.SameLine(); HelpMarker("Target RowBg0 to override the alternating odd/even colors,\nTarget RowBg1 to blend with them.")
+        tbl.cell_bg_type = ImGui.Combo("cell bg type", tbl.cell_bg_type + 1, "None\0Blue\0") - 1
+        ImGui.SameLine(); HelpMarker("We are colorizing cells to B1->C2 here.")
+        IM_ASSERT(tbl.row_bg_type >= 0 and tbl.row_bg_type <= 2)
+        IM_ASSERT(tbl.row_bg_target >= 0 and tbl.row_bg_target <= 1)
+        IM_ASSERT(tbl.cell_bg_type >= 0 and tbl.cell_bg_type <= 1)
+        PopStyleCompact()
+        if ImGui.BeginTable("table1", 5, tbl.flags) then
+            for row = 0, 5 do
+                ImGui.TableNextRow()
+                -- RowBg1 blends over the existing RowBg0 color
+                if tbl.row_bg_type ~= 0 then
+                    local row_bg_color = ImGui.GetColorU32(tbl.row_bg_type == 1 and ImVec4(0.7, 0.3, 0.3, 0.40) or ImVec4(0.2 + row * 0.1, 0.2, 0.2, 0.40))
+                    ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0 + tbl.row_bg_target, row_bg_color)
+                end
+                for column = 1, 5 do
+                    ImGui.TableSetColumnIndex(column)
+                    ImGui.Text("%c%c", string.byte('A') + row, string.byte('0') + column - 1)
+                    -- CellBg blends over row and column backgrounds
+                    if row >= 1 and row <= 2 and column >= 2 and column <= 3 and tbl.cell_bg_type == 1 then
+                        local cell_bg_color = ImGui.GetColorU32(ImVec4(0.3, 0.3, 0.7, 0.65))
+                        ImGui.TableSetBgColor(ImGuiTableBgTarget.CellBg, cell_bg_color)
+                    end
+                end
+            end
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Tree view") then
+        if table_demo_state.tree_view == nil then
+            table_demo_state.tree_view = {
+                table_flags = bit.bor(ImGuiTableFlags.BordersV, ImGuiTableFlags.BordersOuterH, ImGuiTableFlags.Resizable, ImGuiTableFlags.RowBg, ImGuiTableFlags.NoBordersInBody),
+                tree_node_flags_base = bit.bor(ImGuiTreeNodeFlags.SpanAllColumns, ImGuiTreeNodeFlags.DefaultOpen, ImGuiTreeNodeFlags.DrawLinesFull),
+                nodes = {
+                    { Name = "Root with Long Name", Type = "Folder", Size = -1, ChildIdx = 2, ChildCount = 3 },
+                    { Name = "Music", Type = "Folder", Size = -1, ChildIdx = 5, ChildCount = 2 },
+                    { Name = "Textures", Type = "Folder", Size = -1, ChildIdx = 7, ChildCount = 3 },
+                    { Name = "desktop.ini", Type = "System file", Size = 1024, ChildIdx = -1, ChildCount = -1 },
+                    { Name = "File1_a.wav", Type = "Audio file", Size = 123000, ChildIdx = -1, ChildCount = -1 },
+                    { Name = "File1_b.wav", Type = "Audio file", Size = 456000, ChildIdx = -1, ChildCount = -1 },
+                    { Name = "Image001.png", Type = "Image file", Size = 203128, ChildIdx = -1, ChildCount = -1 },
+                    { Name = "Copy of Image001.png", Type = "Image file", Size = 203256, ChildIdx = -1, ChildCount = -1 },
+                    { Name = "Copy of Image001 (Final2).png", Type = "Image file", Size = 203512, ChildIdx = -1, ChildCount = -1 },
+                },
+            }
+        end
+        local tbl = table_demo_state.tree_view
+        local pressed
+        pressed, tbl.tree_node_flags_base = ImGui.CheckboxFlags("ImGuiTreeNodeFlags_SpanFullWidth", tbl.tree_node_flags_base, ImGuiTreeNodeFlags.SpanFullWidth)
+        pressed, tbl.tree_node_flags_base = ImGui.CheckboxFlags("ImGuiTreeNodeFlags_SpanLabelWidth", tbl.tree_node_flags_base, ImGuiTreeNodeFlags.SpanLabelWidth)
+        pressed, tbl.tree_node_flags_base = ImGui.CheckboxFlags("ImGuiTreeNodeFlags_SpanAllColumns", tbl.tree_node_flags_base, ImGuiTreeNodeFlags.SpanAllColumns)
+        pressed, tbl.tree_node_flags_base = ImGui.CheckboxFlags("ImGuiTreeNodeFlags_LabelSpanAllColumns", tbl.tree_node_flags_base, ImGuiTreeNodeFlags.LabelSpanAllColumns)
+        ImGui.SameLine(); HelpMarker("Useful if you know that you aren't displaying contents in other columns")
+        HelpMarker("See \"Columns flags\" section to configure how indentation is applied to individual columns.")
+        if ImGui.BeginTable("3ways", 3, tbl.table_flags) then
+            ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.NoHide)
+            ImGui.TableSetupColumn("Size", ImGuiTableColumnFlags.WidthFixed, TEXT_BASE_WIDTH * 12)
+            ImGui.TableSetupColumn("Type", ImGuiTableColumnFlags.WidthFixed, TEXT_BASE_WIDTH * 18)
+            ImGui.TableHeadersRow()
+            DisplayNode(tbl.nodes[1], tbl.nodes, tbl.tree_node_flags_base)
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Item width") then
+        HelpMarker("Showcase using PushItemWidth() and how it is preserved on a per-column basis.\n\n" ..
+            "Note that on auto-resizing non-resizable fixed columns, querying the content width for " ..
+            "e.g. right-alignment doesn't make sense.")
+        if table_demo_state.item_width == nil then table_demo_state.item_width = { dummy_f = 0 } end
+        local tbl = table_demo_state.item_width
+        if ImGui.BeginTable("table_item_width", 3, ImGuiTableFlags.Borders) then
+            ImGui.TableSetupColumn("small")
+            ImGui.TableSetupColumn("half")
+            ImGui.TableSetupColumn("right-align")
+            ImGui.TableHeadersRow()
+            for row = 0, 2 do
+                ImGui.TableNextRow()
+                if row == 0 then
+                    -- Set once per column; EndTable restores the item-width stack
+                    ImGui.TableSetColumnIndex(1)
+                    ImGui.PushItemWidth(TEXT_BASE_WIDTH * 3)
+                    ImGui.TableSetColumnIndex(2)
+                    ImGui.PushItemWidth(-ImGui.GetContentRegionAvail().x * 0.5)
+                    ImGui.TableSetColumnIndex(3)
+                    ImGui.PushItemWidth(-FLT_MIN)
+                end
+                ImGui.PushID(row)
+                ImGui.TableSetColumnIndex(1)
+                tbl.dummy_f = ImGui.SliderFloat("float0", tbl.dummy_f, 0, 1)
+                ImGui.TableSetColumnIndex(2)
+                tbl.dummy_f = ImGui.SliderFloat("float1", tbl.dummy_f, 0, 1)
+                ImGui.TableSetColumnIndex(3)
+                tbl.dummy_f = ImGui.SliderFloat("##float2", tbl.dummy_f, 0, 1)
+                ImGui.PopID()
+            end
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+
+    -- Submit custom TableHeader() calls rather than TableHeadersRow()
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Custom headers") then
+        local COLUMNS_COUNT = 3
+        if table_demo_state.custom_headers == nil then table_demo_state.custom_headers = { column_selected = { false, false, false } } end
+        local tbl = table_demo_state.custom_headers
+        if ImGui.BeginTable("table_custom_headers", COLUMNS_COUNT, bit.bor(ImGuiTableFlags.Borders, ImGuiTableFlags.Reorderable, ImGuiTableFlags.Hideable)) then
+            ImGui.TableSetupColumn("Apricot")
+            ImGui.TableSetupColumn("Banana")
+            ImGui.TableSetupColumn("Cherry")
+            ImGui.TableNextRow(ImGuiTableRowFlags.Headers)
+            for column = 1, COLUMNS_COUNT do
+                ImGui.TableSetColumnIndex(column)
+                local column_name = ImGui.TableGetColumnName(column)
+                ImGui.PushID(column - 1)
+                ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, ImVec2(0, 0))
+                local pressed
+                pressed, tbl.column_selected[column] = ImGui.Checkbox("##checkall", tbl.column_selected[column])
+                ImGui.PopStyleVar()
+                ImGui.SameLine(0, ImGui.GetStyle().ItemInnerSpacing.x)
+                ImGui.TableHeader(column_name)
+                ImGui.PopID()
+            end
+            for row = 0, 4 do
+                ImGui.TableNextRow()
+                for column = 1, 3 do
+                    local buf = string.format("Cell %d,%d", column - 1, row)
+                    ImGui.TableSetColumnIndex(column)
+                    ImGui.Selectable(buf, tbl.column_selected[column])
+                end
+            end
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Angled headers") then
+        local column_names = { "Track", "cabasa", "ride", "smash", "tom-hi", "tom-mid", "tom-low", "hihat-o", "hihat-c", "snare-s", "snare-c", "clap", "rim", "kick" }
+        local columns_count = #column_names
+        local rows_count = 12
+        if table_demo_state.angled_headers == nil then
+            table_demo_state.angled_headers = {
+                table_flags = bit.bor(ImGuiTableFlags.SizingFixedFit, ImGuiTableFlags.ScrollX, ImGuiTableFlags.ScrollY, ImGuiTableFlags.BordersOuter, ImGuiTableFlags.BordersInnerH, ImGuiTableFlags.Hideable, ImGuiTableFlags.Resizable, ImGuiTableFlags.Reorderable, ImGuiTableFlags.HighlightHoveredColumn),
+                column_flags = bit.bor(ImGuiTableColumnFlags.AngledHeader, ImGuiTableColumnFlags.WidthFixed),
+                bools = {}, frozen_cols = 1, frozen_rows = 2,
+            }
+            for n = 1, columns_count * rows_count do table_demo_state.angled_headers.bools[n] = false end
+        end
+        local tbl = table_demo_state.angled_headers
+        local pressed
+        pressed, tbl.table_flags = ImGui.CheckboxFlags("_ScrollX", tbl.table_flags, ImGuiTableFlags.ScrollX)
+        pressed, tbl.table_flags = ImGui.CheckboxFlags("_ScrollY", tbl.table_flags, ImGuiTableFlags.ScrollY)
+        pressed, tbl.table_flags = ImGui.CheckboxFlags("_Resizable", tbl.table_flags, ImGuiTableFlags.Resizable)
+        pressed, tbl.table_flags = ImGui.CheckboxFlags("_Sortable", tbl.table_flags, ImGuiTableFlags.Sortable)
+        pressed, tbl.table_flags = ImGui.CheckboxFlags("_NoBordersInBody", tbl.table_flags, ImGuiTableFlags.NoBordersInBody)
+        pressed, tbl.table_flags = ImGui.CheckboxFlags("_HighlightHoveredColumn", tbl.table_flags, ImGuiTableFlags.HighlightHoveredColumn)
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8)
+        tbl.frozen_cols = ImGui.SliderInt("Frozen columns", tbl.frozen_cols, 0, 2)
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8)
+        tbl.frozen_rows = ImGui.SliderInt("Frozen rows", tbl.frozen_rows, 0, 2)
+        pressed, tbl.column_flags = ImGui.CheckboxFlags("Disable header contributing to column width", tbl.column_flags, ImGuiTableColumnFlags.NoHeaderWidth)
+        if ImGui.TreeNode("Style settings") then
+            ImGui.SameLine()
+            HelpMarker("Giving access to some ImGuiStyle value in this demo for convenience.")
+            local style = ImGui.GetStyle()
+            ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8)
+            style.TableAngledHeadersAngle = ImGui.SliderAngle("style.TableAngledHeadersAngle", style.TableAngledHeadersAngle, -50, 50)
+            ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8)
+            ImGui.SliderFloat2("style.TableAngledHeadersTextAlign", style.TableAngledHeadersTextAlign, 0, 1, "%.2f")
+            ImGui.TreePop()
+        end
+        if ImGui.BeginTable("table_angled_headers", columns_count, tbl.table_flags, ImVec2(0, TEXT_BASE_HEIGHT * 12)) then
+            ImGui.TableSetupColumn(column_names[1], bit.bor(ImGuiTableColumnFlags.NoHide, ImGuiTableColumnFlags.NoReorder))
+            for n = 2, columns_count do ImGui.TableSetupColumn(column_names[n], tbl.column_flags) end
+            ImGui.TableSetupScrollFreeze(tbl.frozen_cols, tbl.frozen_rows)
+            ImGui.TableAngledHeadersRow()
+            ImGui.TableHeadersRow()
+            for row = 0, rows_count - 1 do
+                ImGui.PushID(row)
+                ImGui.TableNextRow()
+                ImGui.TableSetColumnIndex(1)
+                ImGui.AlignTextToFramePadding()
+                ImGui.Text("Track %d", row)
+                for column = 2, columns_count do
+                    if ImGui.TableSetColumnIndex(column) then
+                        ImGui.PushID(column - 1)
+                        pressed, tbl.bools[row * columns_count + column] = ImGui.Checkbox("", tbl.bools[row * columns_count + column])
+                        ImGui.PopID()
+                    end
+                end
+                ImGui.PopID()
+            end
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Context menus") then
+        HelpMarker("By default, right-clicking over a TableHeadersRow()/TableHeader() line will open the default context-menu.\n" ..
+            "Using ImGuiTableFlags_ContextMenuInBody we also allow right-clicking over columns body.")
+        if table_demo_state.context_menus == nil then
+            table_demo_state.context_menus = { flags1 = bit.bor(ImGuiTableFlags.Resizable, ImGuiTableFlags.Reorderable, ImGuiTableFlags.Hideable, ImGuiTableFlags.Borders, ImGuiTableFlags.ContextMenuInBody) }
+        end
+        local tbl = table_demo_state.context_menus
+        local pressed
+        PushStyleCompact()
+        pressed, tbl.flags1 = ImGui.CheckboxFlags("ImGuiTableFlags_ContextMenuInBody", tbl.flags1, ImGuiTableFlags.ContextMenuInBody)
+        PopStyleCompact()
+        local COLUMNS_COUNT = 3
+        -- Default context menu over headers, and optionally over the body
+        if ImGui.BeginTable("table_context_menu", COLUMNS_COUNT, tbl.flags1) then
+            ImGui.TableSetupColumn("One")
+            ImGui.TableSetupColumn("Two")
+            ImGui.TableSetupColumn("Three")
+            ImGui.TableHeadersRow()
+            for row = 0, 3 do
+                ImGui.TableNextRow()
+                for column = 1, COLUMNS_COUNT do
+                    ImGui.TableSetColumnIndex(column)
+                    ImGui.Text("Cell %d,%d", column - 1, row)
+                end
+            end
+            ImGui.EndTable()
+        end
+        HelpMarker("Demonstrate mixing table context menu (over header), item context button (over button) " ..
+            "and custom per-column context menu (over column body).")
+        local flags2 = bit.bor(ImGuiTableFlags.Resizable, ImGuiTableFlags.SizingFixedFit, ImGuiTableFlags.Reorderable, ImGuiTableFlags.Hideable, ImGuiTableFlags.Borders)
+        if ImGui.BeginTable("table_context_menu_2", COLUMNS_COUNT, flags2) then
+            ImGui.TableSetupColumn("One")
+            ImGui.TableSetupColumn("Two")
+            ImGui.TableSetupColumn("Three")
+            ImGui.TableHeadersRow()
+            for row = 0, 3 do
+                ImGui.TableNextRow()
+                for column = 1, COLUMNS_COUNT do
+                    ImGui.TableSetColumnIndex(column)
+                    ImGui.Text("Cell %d,%d", column - 1, row)
+                    ImGui.SameLine()
+                    -- Item popup takes priority over the column popup below
+                    ImGui.PushID(row * COLUMNS_COUNT + column - 1)
+                    ImGui.SmallButton("..")
+                    if ImGui.BeginPopupContextItem() then
+                        ImGui.Text("This is the popup for Button(\"..\") in Cell %d,%d", column - 1, row)
+                        if ImGui.Button("Close") then ImGui.CloseCurrentPopup() end
+                        ImGui.EndPopup()
+                    end
+                    ImGui.PopID()
+                end
+            end
+            local hovered_column = -1
+            -- Include unused space after the last column
+            for column = 1, COLUMNS_COUNT + 1 do
+                ImGui.PushID(column - 1)
+                if bit.band(ImGui.TableGetColumnFlags(column), ImGuiTableColumnFlags.IsHovered) ~= 0 then hovered_column = column end
+                if hovered_column == column and not ImGui.IsAnyItemHovered() and ImGui.IsMouseReleased(1) then ImGui.OpenPopup("MyPopup") end
+                if ImGui.BeginPopup("MyPopup") then
+                    if column == COLUMNS_COUNT + 1 then ImGui.Text("This is a custom popup for unused space after the last column.")
+                    else ImGui.Text("This is a custom popup for Column %d", column - 1) end
+                    if ImGui.Button("Close") then ImGui.CloseCurrentPopup() end
+                    ImGui.EndPopup()
+                end
+                ImGui.PopID()
+            end
+            ImGui.EndTable()
+            ImGui.Text("Hovered column: %d", hovered_column == -1 and -1 or hovered_column - 1)
+        end
+        ImGui.TreePop()
+    end
+
+    -- Same ID intentionally shares settings between all instances
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Synced instances") then
+        HelpMarker("Multiple tables with the same identifier will share their settings, width, visibility, order etc.")
+        if table_demo_state.synced_instances == nil then
+            table_demo_state.synced_instances = { flags = bit.bor(ImGuiTableFlags.Resizable, ImGuiTableFlags.Reorderable, ImGuiTableFlags.Hideable, ImGuiTableFlags.Borders, ImGuiTableFlags.SizingFixedFit, ImGuiTableFlags.NoSavedSettings) }
+        end
+        local tbl = table_demo_state.synced_instances
+        local pressed
+        pressed, tbl.flags = ImGui.CheckboxFlags("ImGuiTableFlags_Resizable", tbl.flags, ImGuiTableFlags.Resizable)
+        pressed, tbl.flags = ImGui.CheckboxFlags("ImGuiTableFlags_ScrollY", tbl.flags, ImGuiTableFlags.ScrollY)
+        pressed, tbl.flags = ImGui.CheckboxFlags("ImGuiTableFlags_SizingFixedFit", tbl.flags, ImGuiTableFlags.SizingFixedFit)
+        pressed, tbl.flags = ImGui.CheckboxFlags("ImGuiTableFlags_HighlightHoveredColumn", tbl.flags, ImGuiTableFlags.HighlightHoveredColumn)
+        for n = 0, 2 do
+            local buf = string.format("Synced Table %d", n)
+            local open = ImGui.CollapsingHeader(buf, ImGuiTreeNodeFlags.DefaultOpen)
+            if open and ImGui.BeginTable("Table", 3, tbl.flags, ImVec2(0, ImGui.GetTextLineHeightWithSpacing() * 5)) then
+                ImGui.TableSetupColumn("One")
+                ImGui.TableSetupColumn("Two")
+                ImGui.TableSetupColumn("Three")
+                ImGui.TableHeadersRow()
+                -- The second instance has a scrollbar
+                local cell_count = n == 1 and 27 or 9
+                for cell = 0, cell_count - 1 do
+                    ImGui.TableNextColumn()
+                    ImGui.Text("this cell %d", cell)
+                end
+                ImGui.EndTable()
+            end
+        end
+        ImGui.TreePop()
+    end
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Sorting") then
+        if table_demo_state.sorting == nil then
+            table_demo_state.sorting = {
+                items = ImVector(MyItem),
+                flags = bit.bor(ImGuiTableFlags.Resizable, ImGuiTableFlags.Reorderable, ImGuiTableFlags.Hideable,
+                    ImGuiTableFlags.Sortable, ImGuiTableFlags.SortMulti, ImGuiTableFlags.RowBg,
+                    ImGuiTableFlags.BordersOuter, ImGuiTableFlags.BordersV, ImGuiTableFlags.NoBordersInBody, ImGuiTableFlags.ScrollY)
+            }
+        end
+        local state = table_demo_state.sorting
+        local items = state.items
+        if items.Size == 0 then
+            items:resize(50)
+            for n = 0, items.Size - 1 do
+                local item = items.Data[n + 1]
+                item.ID = n
+                item.Name = template_items_names[n % #template_items_names + 1]
+                item.Quantity = (n * n - n) % 20
+            end
+        end
+        PushStyleCompact()
+        _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_SortMulti", state.flags, ImGuiTableFlags.SortMulti)
+        ImGui.SameLine(); HelpMarker("When sorting is enabled: hold shift when clicking headers to sort on multiple column. TableGetSortSpecs() may return specs where (SpecsCount > 1).")
+        _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_SortTristate", state.flags, ImGuiTableFlags.SortTristate)
+        ImGui.SameLine(); HelpMarker("When sorting is enabled: allow no sorting, disable default sorting. TableGetSortSpecs() may return specs where (SpecsCount == 0).")
+        PopStyleCompact()
+        if ImGui.BeginTable("table_sorting", 4, state.flags, ImVec2(0, TEXT_BASE_HEIGHT * 15), 0) then
+            ImGui.TableSetupColumn("ID", bit.bor(ImGuiTableColumnFlags.DefaultSort, ImGuiTableColumnFlags.WidthFixed), 0, MyItemColumnID.ID)
+            ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthFixed, 0, MyItemColumnID.Name)
+            ImGui.TableSetupColumn("Action", bit.bor(ImGuiTableColumnFlags.NoSort, ImGuiTableColumnFlags.WidthFixed), 0, MyItemColumnID.Action)
+            ImGui.TableSetupColumn("Quantity", bit.bor(ImGuiTableColumnFlags.PreferSortDescending, ImGuiTableColumnFlags.WidthStretch), 0, MyItemColumnID.Quantity)
+            ImGui.TableSetupScrollFreeze(0, 1)
+            ImGui.TableHeadersRow()
+            local sort_specs = ImGui.TableGetSortSpecs()
+            if sort_specs and sort_specs.SpecsDirty then
+                MyItem_SortWithSortSpecs(sort_specs, items.Data, items.Size)
+                sort_specs.SpecsDirty = false
+            end
+            local clipper = ImGuiListClipper()
+            clipper:Begin(items.Size)
+            while clipper:Step() do
+                for row_n = clipper.DisplayStart, clipper.DisplayEnd - 1 do
+                    local item = items.Data[row_n]
+                    ImGui.PushID(item.ID)
+                    ImGui.TableNextRow()
+                    ImGui.TableNextColumn()
+                    ImGui.Text("%04d", item.ID)
+                    ImGui.TableNextColumn()
+                    ImGui.TextUnformatted(item.Name)
+                    ImGui.TableNextColumn()
+                    ImGui.SmallButton("None")
+                    ImGui.TableNextColumn()
+                    ImGui.Text("%d", item.Quantity)
+                    ImGui.PopID()
+                end
+            end
+            ImGui.EndTable()
+        end
+        ImGui.TreePop()
+    end
+
+    if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
+    if ImGui.TreeNode("Advanced") then
+        if table_demo_state.advanced == nil then
+            table_demo_state.advanced = {
+                flags = bit.bor(ImGuiTableFlags.Resizable, ImGuiTableFlags.Reorderable, ImGuiTableFlags.Hideable,
+                    ImGuiTableFlags.Sortable, ImGuiTableFlags.SortMulti, ImGuiTableFlags.RowBg, ImGuiTableFlags.Borders,
+                    ImGuiTableFlags.NoBordersInBody, ImGuiTableFlags.ScrollX, ImGuiTableFlags.ScrollY, ImGuiTableFlags.SizingFixedFit),
+                columns_base_flags = ImGuiTableColumnFlags.None,
+                contents_type = 6,
+                freeze_cols = 1, freeze_rows = 1,
+                items_count = #template_items_names * 2,
+                outer_size_value = ImVec2(0, TEXT_BASE_HEIGHT * 12),
+                row_min_height = 0, inner_width_with_scroll = 0,
+                outer_size_enabled = true, show_headers = true, show_wrapped_text = false,
+                items = ImVector(MyItem), selection = ImVector(), items_need_sort = false,
+                show_debug_details = false
+            }
+        end
+        local state = table_demo_state.advanced
+        local CT_Text, CT_Button, CT_SmallButton, CT_FillButton, CT_Selectable, CT_SelectableSpanRow = 1, 2, 3, 4, 5, 6
+        local contents_type_names = { "Text", "Button", "SmallButton", "FillButton", "Selectable", "Selectable (span row)" }
+        if ImGui.TreeNode("Options") then
+            PushStyleCompact()
+            ImGui.PushItemWidth(TEXT_BASE_WIDTH * 28)
+            if ImGui.TreeNodeEx("Features:", ImGuiTreeNodeFlags.DefaultOpen) then
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_Resizable", state.flags, ImGuiTableFlags.Resizable)
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_Reorderable", state.flags, ImGuiTableFlags.Reorderable)
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_Hideable", state.flags, ImGuiTableFlags.Hideable)
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_Sortable", state.flags, ImGuiTableFlags.Sortable)
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_NoSavedSettings", state.flags, ImGuiTableFlags.NoSavedSettings)
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_ContextMenuInBody", state.flags, ImGuiTableFlags.ContextMenuInBody)
+                ImGui.TreePop()
+            end
+            if ImGui.TreeNodeEx("Decorations:", ImGuiTreeNodeFlags.DefaultOpen) then
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_RowBg", state.flags, ImGuiTableFlags.RowBg)
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_BordersV", state.flags, ImGuiTableFlags.BordersV)
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_BordersOuterV", state.flags, ImGuiTableFlags.BordersOuterV)
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_BordersInnerV", state.flags, ImGuiTableFlags.BordersInnerV)
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_BordersH", state.flags, ImGuiTableFlags.BordersH)
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_BordersOuterH", state.flags, ImGuiTableFlags.BordersOuterH)
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_BordersInnerH", state.flags, ImGuiTableFlags.BordersInnerH)
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_NoBordersInBody", state.flags, ImGuiTableFlags.NoBordersInBody)
+                ImGui.SameLine(); HelpMarker("Disable vertical borders in columns Body (borders will always appear in Headers)")
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_NoBordersInBodyUntilResize", state.flags, ImGuiTableFlags.NoBordersInBodyUntilResize)
+                ImGui.SameLine(); HelpMarker("Disable vertical borders in columns Body until hovered for resize (borders will always appear in Headers)")
+                ImGui.TreePop()
+            end
+            if ImGui.TreeNodeEx("Sizing:", ImGuiTreeNodeFlags.DefaultOpen) then
+                state.flags = EditTableSizingFlags(state.flags)
+                ImGui.SameLine(); HelpMarker("In the Advanced demo we override the policy of each column so those table-wide settings have less effect that typical.")
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_NoHostExtendX", state.flags, ImGuiTableFlags.NoHostExtendX)
+                ImGui.SameLine(); HelpMarker("Make outer width auto-fit to columns, overriding outer_size.x value.\n\nOnly available when ScrollX/ScrollY are disabled and Stretch columns are not used.")
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_NoHostExtendY", state.flags, ImGuiTableFlags.NoHostExtendY)
+                ImGui.SameLine(); HelpMarker("Make outer height stop exactly at outer_size.y (prevent auto-extending table past the limit).\n\nOnly available when ScrollX/ScrollY are disabled. Data below the limit will be clipped and not visible.")
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_NoKeepColumnsVisible", state.flags, ImGuiTableFlags.NoKeepColumnsVisible)
+                ImGui.SameLine(); HelpMarker("Only available if ScrollX is disabled.")
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_PreciseWidths", state.flags, ImGuiTableFlags.PreciseWidths)
+                ImGui.SameLine(); HelpMarker("Disable distributing remainder width to stretched columns (width allocation on a 100-wide table with 3 columns: Without this flag: 33,33,34. With this flag: 33,33,33). With larger number of columns, resizing will appear to be less smooth.")
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_NoClip", state.flags, ImGuiTableFlags.NoClip)
+                ImGui.SameLine(); HelpMarker("Disable clipping rectangle for every individual columns (reduce draw command count, items will be able to overflow into other columns). Generally incompatible with ScrollFreeze options.")
+                ImGui.TreePop()
+            end
+            if ImGui.TreeNodeEx("Padding:", ImGuiTreeNodeFlags.DefaultOpen) then
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_PadOuterX", state.flags, ImGuiTableFlags.PadOuterX)
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_NoPadOuterX", state.flags, ImGuiTableFlags.NoPadOuterX)
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_NoPadInnerX", state.flags, ImGuiTableFlags.NoPadInnerX)
+                ImGui.TreePop()
+            end
+            if ImGui.TreeNodeEx("Scrolling:", ImGuiTreeNodeFlags.DefaultOpen) then
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_ScrollX", state.flags, ImGuiTableFlags.ScrollX)
+                ImGui.SameLine()
+                ImGui.SetNextItemWidth(ImGui.GetFrameHeight())
+                state.freeze_cols = ImGui.DragInt("freeze_cols", state.freeze_cols, 0.2, 0, 9, nil, ImGuiSliderFlags.NoInput)
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_ScrollY", state.flags, ImGuiTableFlags.ScrollY)
+                ImGui.SameLine()
+                ImGui.SetNextItemWidth(ImGui.GetFrameHeight())
+                state.freeze_rows = ImGui.DragInt("freeze_rows", state.freeze_rows, 0.2, 0, 9, nil, ImGuiSliderFlags.NoInput)
+                ImGui.TreePop()
+            end
+            if ImGui.TreeNodeEx("Sorting:", ImGuiTreeNodeFlags.DefaultOpen) then
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_SortMulti", state.flags, ImGuiTableFlags.SortMulti)
+                ImGui.SameLine(); HelpMarker("When sorting is enabled: hold shift when clicking headers to sort on multiple column. TableGetSortSpecs() may return specs where (SpecsCount > 1).")
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_SortTristate", state.flags, ImGuiTableFlags.SortTristate)
+                ImGui.SameLine(); HelpMarker("When sorting is enabled: allow no sorting, disable default sorting. TableGetSortSpecs() may return specs where (SpecsCount == 0).")
+                ImGui.TreePop()
+            end
+            if ImGui.TreeNodeEx("Headers:", ImGuiTreeNodeFlags.DefaultOpen) then
+                _, state.show_headers = ImGui.Checkbox("show_headers", state.show_headers)
+                _, state.flags = ImGui.CheckboxFlags("ImGuiTableFlags_HighlightHoveredColumn", state.flags, ImGuiTableFlags.HighlightHoveredColumn)
+                _, state.columns_base_flags = ImGui.CheckboxFlags("ImGuiTableColumnFlags_AngledHeader", state.columns_base_flags, ImGuiTableColumnFlags.AngledHeader)
+                ImGui.SameLine(); HelpMarker("Enable AngledHeader on all columns. Best enabled on selected narrow columns (see \"Angled headers\" section of the demo).")
+                ImGui.TreePop()
+            end
+            if ImGui.TreeNodeEx("Other:", ImGuiTreeNodeFlags.DefaultOpen) then
+                _, state.show_wrapped_text = ImGui.Checkbox("show_wrapped_text", state.show_wrapped_text)
+                ImGui.DragFloat2("##OuterSize", state.outer_size_value)
+                ImGui.SameLine(0, ImGui.GetStyle().ItemInnerSpacing.x)
+                _, state.outer_size_enabled = ImGui.Checkbox("outer_size", state.outer_size_enabled)
+                ImGui.SameLine()
+                HelpMarker("If scrolling is disabled (ScrollX and ScrollY not set):\n"
+                    .. "- The table is output directly in the parent window.\n"
+                    .. "- OuterSize.x < 0.0f will right-align the table.\n"
+                    .. "- OuterSize.x = 0.0f will narrow fit the table unless there are any Stretch columns.\n"
+                    .. "- OuterSize.y then becomes the minimum size for the table, which will extend vertically if there are more rows (unless NoHostExtendY is set).")
+                state.inner_width_with_scroll = ImGui.DragFloat("inner_width (when ScrollX active)", state.inner_width_with_scroll, 1, 0, FLT_MAX)
+                state.row_min_height = ImGui.DragFloat("row_min_height", state.row_min_height, 1, 0, FLT_MAX)
+                ImGui.SameLine(); HelpMarker("Specify height of the Selectable item.")
+                state.items_count = ImGui.DragInt("items_count", state.items_count, 0.1, 0, 9999)
+                state.contents_type = ImGui.Combo("items_type (first column)", state.contents_type, contents_type_names, nil, #contents_type_names)
+                ImGui.TreePop()
+            end
+            ImGui.PopItemWidth()
+            PopStyleCompact()
+            ImGui.Spacing()
+            ImGui.TreePop()
+        end
+        local items, selection = state.items, state.selection
+        if items.Size ~= state.items_count then
+            items:resize(state.items_count)
+            for n = 0, state.items_count - 1 do
+                local template_n = n % #template_items_names
+                local item = items.Data[n + 1]
+                item.ID = n
+                item.Name = template_items_names[template_n + 1]
+                item.Quantity = template_n == 3 and 10 or (template_n == 4 and 20 or 0)
+            end
+        end
+        local parent_draw_list = ImGui.GetWindowDrawList()
+        local parent_draw_list_draw_cmd_count = parent_draw_list.CmdBuffer.Size
+        local table_scroll_cur, table_scroll_max
+        local table_draw_list
+        local inner_width_to_use = bit.band(state.flags, ImGuiTableFlags.ScrollX) ~= 0 and state.inner_width_with_scroll or 0
+        if ImGui.BeginTable("table_advanced", 6, state.flags, state.outer_size_enabled and state.outer_size_value or ImVec2(0, 0), inner_width_to_use) then
+            ImGui.TableSetupColumn("ID", bit.bor(state.columns_base_flags, ImGuiTableColumnFlags.DefaultSort, ImGuiTableColumnFlags.WidthFixed, ImGuiTableColumnFlags.NoHide), 0, MyItemColumnID.ID)
+            ImGui.TableSetupColumn("Name", bit.bor(state.columns_base_flags, ImGuiTableColumnFlags.WidthFixed), 0, MyItemColumnID.Name)
+            ImGui.TableSetupColumn("Action", bit.bor(state.columns_base_flags, ImGuiTableColumnFlags.NoSort, ImGuiTableColumnFlags.WidthFixed), 0, MyItemColumnID.Action)
+            ImGui.TableSetupColumn("Quantity", bit.bor(state.columns_base_flags, ImGuiTableColumnFlags.PreferSortDescending), 0, MyItemColumnID.Quantity)
+            ImGui.TableSetupColumn("Description", bit.bor(state.columns_base_flags, bit.band(state.flags, ImGuiTableFlags.NoHostExtendX) ~= 0 and 0 or ImGuiTableColumnFlags.WidthStretch), 0, MyItemColumnID.Description)
+            ImGui.TableSetupColumn("Hidden", bit.bor(state.columns_base_flags, ImGuiTableColumnFlags.DefaultHide, ImGuiTableColumnFlags.NoSort))
+            ImGui.TableSetupScrollFreeze(state.freeze_cols, state.freeze_rows)
+            local sort_specs = ImGui.TableGetSortSpecs()
+            if sort_specs and sort_specs.SpecsDirty then state.items_need_sort = true end
+            if sort_specs and state.items_need_sort and items.Size > 1 then
+                MyItem_SortWithSortSpecs(sort_specs, items.Data, items.Size)
+                sort_specs.SpecsDirty = false
+            end
+            state.items_need_sort = false
+            local sorts_specs_using_quantity = bit.band(ImGui.TableGetColumnFlags(4), ImGuiTableColumnFlags.IsSorted) ~= 0
+            if state.show_headers and bit.band(state.columns_base_flags, ImGuiTableColumnFlags.AngledHeader) ~= 0 then
+                ImGui.TableAngledHeadersRow()
+            end
+            if state.show_headers then ImGui.TableHeadersRow() end
+            local clipper = ImGuiListClipper()
+            clipper:Begin(items.Size)
+            while clipper:Step() do
+                for row_n = clipper.DisplayStart, clipper.DisplayEnd - 1 do
+                    local item = items.Data[row_n]
+                    local item_is_selected = selection:contains(item.ID)
+                    ImGui.PushID(item.ID)
+                    ImGui.TableNextRow(ImGuiTableRowFlags.None, state.row_min_height)
+                    ImGui.TableSetColumnIndex(1)
+                    local label = string.format("%04d", item.ID)
+                    if state.contents_type == CT_Text then
+                        ImGui.TextUnformatted(label)
+                    elseif state.contents_type == CT_Button then
+                        ImGui.Button(label)
+                    elseif state.contents_type == CT_SmallButton then
+                        ImGui.SmallButton(label)
+                    elseif state.contents_type == CT_FillButton then
+                        ImGui.Button(label, ImVec2(-FLT_MIN, 0))
+                    elseif state.contents_type == CT_Selectable or state.contents_type == CT_SelectableSpanRow then
+                        local selectable_flags = state.contents_type == CT_SelectableSpanRow and bit.bor(ImGuiSelectableFlags.SpanAllColumns, ImGuiSelectableFlags.AllowOverlap) or ImGuiSelectableFlags.None
+                        if ImGui.Selectable(label, item_is_selected, selectable_flags, ImVec2(0, state.row_min_height)) then
+                            if ImGui.GetIO().KeyCtrl then
+                                if item_is_selected then selection:find_erase_unsorted(item.ID)
+                                else selection:push_back(item.ID) end
+                            else
+                                selection:clear()
+                                selection:push_back(item.ID)
+                            end
+                        end
+                    end
+                    if ImGui.TableSetColumnIndex(2) then ImGui.TextUnformatted(item.Name) end
+                    if ImGui.TableSetColumnIndex(3) then
+                        if ImGui.SmallButton("Chop") then item.Quantity = item.Quantity + 1 end
+                        if sorts_specs_using_quantity and ImGui.IsItemDeactivated() then state.items_need_sort = true end
+                        ImGui.SameLine()
+                        if ImGui.SmallButton("Eat") then item.Quantity = item.Quantity - 1 end
+                        if sorts_specs_using_quantity and ImGui.IsItemDeactivated() then state.items_need_sort = true end
+                    end
+                    if ImGui.TableSetColumnIndex(4) then ImGui.Text("%d", item.Quantity) end
+                    ImGui.TableSetColumnIndex(5)
+                    if state.show_wrapped_text then ImGui.TextWrapped("Lorem ipsum dolor sit amet")
+                    else ImGui.Text("Lorem ipsum dolor sit amet") end
+                    if ImGui.TableSetColumnIndex(6) then ImGui.Text("1234") end
+                    ImGui.PopID()
+                end
+            end
+            table_scroll_cur = ImVec2(ImGui.GetScrollX(), ImGui.GetScrollY())
+            table_scroll_max = ImVec2(ImGui.GetScrollMaxX(), ImGui.GetScrollMaxY())
+            table_draw_list = ImGui.GetWindowDrawList()
+            ImGui.EndTable()
+        end
+        _, state.show_debug_details = ImGui.Checkbox("Debug details", state.show_debug_details)
+        if state.show_debug_details and table_draw_list then
+            ImGui.SameLine(0, 0)
+            local table_draw_list_draw_cmd_count = table_draw_list.CmdBuffer.Size
+            if table_draw_list == parent_draw_list then
+                ImGui.Text(": DrawCmd: +%d (in same window)", table_draw_list_draw_cmd_count - parent_draw_list_draw_cmd_count)
+            else
+                ImGui.Text(": DrawCmd: +%d (in child window), Scroll: (%.f/%.f) (%.f/%.f)",
+                    table_draw_list_draw_cmd_count - 1, table_scroll_cur.x, table_scroll_max.x, table_scroll_cur.y, table_scroll_max.y)
+            end
+        end
+        ImGui.TreePop()
+    end
+    ImGui.PopID()
+    if table_demo_state.disable_indent then ImGui.PopStyleVar() end
+end
 
 end
 

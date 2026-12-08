@@ -1801,6 +1801,20 @@ function ImGui.SetCursorScreenPos(pos)
     window.DC.IsSetPos = true
 end
 
+--- @return float
+--- @nodiscard
+function ImGui.GetCursorPosX()
+    local window = ImGui.GetCurrentWindowRead()
+    return window.DC.CursorPos.x - window.Pos.x + window.Scroll.x
+end
+
+--- @param x float
+function ImGui.SetCursorPosX(x)
+    local window = ImGui.GetCurrentWindow()
+    window.DC.CursorPos.x = window.Pos.x - window.Scroll.x + x
+    window.DC.IsSetPos = true
+end
+
 function ImGui.ErrorCheckUsingSetCursorPosToExtendParentBoundaries()
     local g = GImGui
     local window = g.CurrentWindow
@@ -1967,6 +1981,13 @@ end
 function ImGui.GetTextLineHeight()
     local g = GImGui
     return g.FontSize
+end
+
+--- @return float
+--- @nodiscard
+function ImGui.GetTextLineHeightWithSpacing()
+    local g = GImGui
+    return g.FontSize + g.Style.ItemSpacing.y
 end
 
 function ImGui.IsItemActive()
@@ -8756,6 +8777,27 @@ function ImGui.ScrollToRectEx(window, item_rect, flags)
     end
 
     return delta_scroll
+end
+
+--- @return float
+--- @nodiscard
+function ImGui.GetScrollX()
+    local window = GImGui.CurrentWindow
+    return window.Scroll.x
+end
+
+--- @return float
+--- @nodiscard
+function ImGui.GetScrollY()
+    local window = GImGui.CurrentWindow
+    return window.Scroll.y
+end
+
+--- @return float
+--- @nodiscard
+function ImGui.GetScrollMaxX()
+    local window = GImGui.CurrentWindow
+    return window.ScrollMax.x
 end
 
 --- @return float

@@ -3604,6 +3604,12 @@ end
 --- @field ColumnsOffset                 ImVec1
 --- @field GroupOffset                   ImVec1
 --- @field CursorStartPosLossyness       ImVec2
+--- @field NavLayerCurrent               ImGuiNavLayer
+--- @field NavLayersActiveMask           short
+--- @field NavLayersActiveMaskNext       short
+--- @field NavIsScrollPushableX          bool
+--- @field NavHideHighlightOneFrame      bool
+--- @field NavWindowHasScrollY           bool
 --- @field TextWrapPos                   float
 --- @field TextWrapPosStack              ImVector
 --- @field MenuBarAppending              bool
@@ -3640,6 +3646,13 @@ local function ImGuiWindowTempData()
         ColumnsOffset           = ImVec1(),
         GroupOffset             = ImVec1(),
         CursorStartPosLossyness = ImVec2(),
+
+        NavLayerCurrent          = ImGuiNavLayer.Main,
+        NavLayersActiveMask      = 0,
+        NavLayersActiveMaskNext  = 0,
+        NavIsScrollPushableX     = false,
+        NavHideHighlightOneFrame = false,
+        NavWindowHasScrollY      = false,
 
         ItemWidth = 0,
         ItemWidthDefault = 0,
