@@ -1934,6 +1934,55 @@ local function ImGuiTextIndex()
     return setmetatable({ Offsets = ImVector(), EndOffset = 0 }, IMGUI_TEXT_INDEX)
 end
 
+--- @class (exact) ImGuiPackedDate
+--- @field Year  ImU16
+--- @field Month ImU16
+--- @field Day   ImU16
+local IMGUI_PACKED_DATE = {}
+IMGUI_PACKED_DATE.__index = IMGUI_PACKED_DATE
+
+--- @param yyyymmdd? int
+--- @return ImGuiPackedDate
+--- @nodiscard
+function ImGuiPackedDate(yyyymmdd)
+    local this = setmetatable({ Year = 0, Month = 0, Day = 0 }, IMGUI_PACKED_DATE)
+    if yyyymmdd ~= nil then
+        local year = ImTrunc(yyyymmdd / 10000)
+        local month = ImTrunc(yyyymmdd / 100)
+        this.Year = bitAnd(year - 2000, 0x7F)
+        this.Month = bitAnd(month - year * 100, 0xF)
+        this.Day = bitAnd(yyyymmdd - month * 100, 0x1F)
+    end
+    return this
+end
+
+--- @return bool
+function IMGUI_PACKED_DATE:IsValid()
+    return self.Year ~= 0 and self.Month ~= 0 and self.Day ~= 0
+end
+
+--- @return int
+function IMGUI_PACKED_DATE:Unpack()
+    return self:IsValid() and ((self.Year + 2000) * 10000 + self.Month * 100 + self.Day) or 0
+end
+
+--- @param m int
+function IMGUI_PACKED_DATE:SubtractMonths(m)
+    while m > 0 do
+        self.Year = bitAnd(self.Year - (self.Month == 1 and 1 or 0), 0x7F)
+        self.Month = self.Month == 1 and 12 or bitAnd(self.Month - 1, 0xF)
+        m = m - 1
+    end
+end
+
+--- @param dest ImGuiPackedDate
+--- @param src  ImGuiPackedDate
+function ImGuiPackedDate_Copy(dest, src)
+    dest.Year = src.Year
+    dest.Month = src.Month
+    dest.Day = src.Day
+end
+
 --- @class ImGuiDebugAllocEntry
 --- @field FrameCount int
 --- @field AllocCount int
@@ -2334,7 +2383,9 @@ end
 --- @field CurrentTabBar                      ImGuiTabBar?
 --- @field CurrentTabBarStack                 ImVector<ImGuiPtrOrIndex>
 --- @field ShrinkWidthBuffer                  ImVector<ImGuiShrinkWidthItem>
+--- @field SessionDate                        ImGuiPackedDate
 --- @field SettingsDirtyTimer                 float
+--- @field SettingsTables                     ImVector<ImGuiTableSettings>
 --- @field CurrentTable                       ImGuiTable?
 --- @field DrawChannelsTempMergeBuffer        ImVector<ImDrawChannel>
 --- @field BoxSelectState                     ImGuiBoxSelectState
@@ -2635,8 +2686,10 @@ function ImGuiContext(shared_font_atlas) -- TODO: tidy up / complete this struct
         UserTextures = ImVector(),
 
         -- Settings
+        SessionDate = ImGuiPackedDate(),
         SettingsDirtyTimer = 0.0,
         SettingsWindows = ImVector(),
+        SettingsTables = ImVector(ImGuiTableSettings),
 
         -- Drag and Drop
         DragDropActive = false,
@@ -3412,6 +3465,38 @@ function ImGuiTableColumnSettings()
         IsStretch     = 0,
         IsLoaded      = false,
     }
+end
+
+--- @class (exact) ImGuiTableSettings
+--- @field ID                      ImGuiID
+--- @field SaveFlags               ImGuiTableFlags
+--- @field RefScale                float
+--- @field ColumnsCount            ImGuiTableColumnIdx
+--- @field ColumnsCountMax         ImGuiTableColumnIdx
+--- @field LastUsedDate            ImGuiPackedDate
+--- @field WantApply               bool
+--- @field private _ColumnSettings ImGuiTableColumnSettings[] # LUA: Tail column records live in a separate array
+local IMGUI_TABLE_SETTINGS = {}
+IMGUI_TABLE_SETTINGS.__index = IMGUI_TABLE_SETTINGS
+
+--- @return ImGuiTableSettings
+--- @nodiscard
+function ImGuiTableSettings()
+    return setmetatable({
+        ID              = 0,
+        SaveFlags       = 0,
+        RefScale        = 0.0,
+        ColumnsCount    = 0,
+        ColumnsCountMax = 0,
+        LastUsedDate    = ImGuiPackedDate(),
+        WantApply       = false,
+        _ColumnSettings = {},
+    }, IMGUI_TABLE_SETTINGS)
+end
+
+--- @return ImGuiTableColumnSettings[]
+function IMGUI_TABLE_SETTINGS:GetColumnSettings()
+    return self._ColumnSettings
 end
 
 --- @param tbl         ImGuiTable
@@ -4387,15 +4472,16 @@ ImGuiLocKey = {
     TableReset                    = 5,
     TableResetOrder               = 6,
     TableResetVisibility          = 7,
-    WindowingMainMenuBar          = 8,
-    WindowingPopup                = 9,
-    WindowingUntitled             = 10,
-    OpenLink_s                    = 11,
-    CopyLink                      = 12,
-    DockingHideTabBar             = 13,
-    DockingHoldShiftToDock        = 14,
-    DockingDragToUndockOrMoveNode = 15,
-    COUNT                         = 15
+    TableResetSizing              = 8,
+    WindowingMainMenuBar          = 9,
+    WindowingPopup                = 10,
+    WindowingUntitled             = 11,
+    OpenLink_s                    = 12,
+    CopyLink                      = 13,
+    DockingHideTabBar             = 14,
+    DockingHoldShiftToDock        = 15,
+    DockingDragToUndockOrMoveNode = 16,
+    COUNT                         = 16
 }
 
 --- @class ImGuiLocEntry

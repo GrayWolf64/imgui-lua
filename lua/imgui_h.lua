@@ -1548,6 +1548,7 @@ end
 --- @field Platform_GetClipboardTextFn fun(ctx?: ImGuiContext): string
 --- @field Platform_CreateWindow       fun(vp: ImGuiViewport)
 --- @field Platform_OnChangedViewport  fun(vp: ImGuiViewport)
+--- @field Platform_SessionDate        int
 --- @field Monitors                    ImVector<ImGuiPlatformMonitor>
 --- @field Textures                    ImVector<ImTextureData>
 --- @field Viewports                   ImVector<ImGuiViewport>
@@ -1563,6 +1564,8 @@ function ImGuiPlatformIO()
 
         Platform_OpenInShellFn = nil,
         Platform_OpenInShellUserData = nil,
+
+        Platform_SessionDate = 0,
 
         Renderer_TextureMaxWidth = 0,
         Renderer_TextureMaxHeight = 0,

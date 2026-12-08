@@ -1170,6 +1170,7 @@ local GLocalizationEntriesEnUS = {
     ImGuiLocEntry(ImGuiLocKey.TableReset,                    "Reset"),
     ImGuiLocEntry(ImGuiLocKey.TableResetOrder,               "Reset order###ResetOrder"),
     ImGuiLocEntry(ImGuiLocKey.TableResetVisibility,          "Reset visibility###ResetVisibility"),
+    ImGuiLocEntry(ImGuiLocKey.TableResetSizing,              "Reset sizing###ResetSizing"),
     ImGuiLocEntry(ImGuiLocKey.WindowingMainMenuBar,          "(Main menu bar)"),
     ImGuiLocEntry(ImGuiLocKey.WindowingPopup,                "(Popup)"),
     ImGuiLocEntry(ImGuiLocKey.WindowingUntitled,             "(Untitled)"),
@@ -1185,6 +1186,11 @@ function ImGui.Initialize()
     IM_ASSERT(not g.Initialized and not g.SettingsLoaded)
 
     ImGui.LocalizeRegisterEntries(GLocalizationEntriesEnUS, #GLocalizationEntriesEnUS)
+
+    local session_datetime = os.date("*t")
+    if session_datetime ~= nil then
+        g.PlatformIO.Platform_SessionDate = session_datetime.year * 10000 + session_datetime.month * 100 + session_datetime.day
+    end
 
     local viewport = ImGuiViewportP()
     viewport.ID = IMGUI_VIEWPORT_DEFAULT_ID
@@ -7397,6 +7403,7 @@ function ImGui.NewFrame()
     g.Time = g.Time + g.IO.DeltaTime
 
     g.FrameCount = g.FrameCount + 1
+    ImGuiPackedDate_Copy(g.SessionDate, ImGuiPackedDate(g.PlatformIO.Platform_SessionDate))
     g.TooltipOverrideCount = 0
     g.WindowsActiveCount = 0
     g.MenusIdSubmittedThisFrame:resize(0)

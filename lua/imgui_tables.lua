@@ -1408,6 +1408,243 @@ function ImGui.TableGetHeaderAngledMaxLabelWidth()
     return width + g.Style.CellPadding.y * 2.0 -- Swap padding
 end
 
+--- @param column_n? int # 1-based, -1 for current column
+function ImGui.TableOpenContextMenu(column_n)
+    if column_n == nil then column_n = -1 end
+    local g = GImGui
+    local tbl = g.CurrentTable
+    if column_n == -1 and tbl.CurrentColumn ~= -1 then
+        column_n = tbl.CurrentColumn
+    end
+    if column_n == tbl.ColumnsCount + 1 then
+        column_n = -1
+    end
+    IM_ASSERT(column_n == -1 or (column_n >= 1 and column_n <= tbl.ColumnsCount))
+    if bit.band(tbl.Flags, bit.bor(ImGuiTableFlags.Resizable, ImGuiTableFlags.Reorderable, ImGuiTableFlags.Hideable)) ~= 0 then
+        tbl.IsContextPopupOpen = true
+        tbl.ContextPopupColumn = column_n
+        tbl.InstanceInteracted = tbl.InstanceCurrent
+        local context_menu_id = ImHashStr("##ContextMenu", nil, tbl.ID)
+        ImGui.OpenPopupEx(context_menu_id, ImGuiPopupFlags.None)
+    end
+end
+
+--- @param tbl ImGuiTable
+--- @return bool
+function ImGui.TableBeginContextMenuPopup(tbl)
+    if not tbl.IsContextPopupOpen or tbl.InstanceCurrent ~= tbl.InstanceInteracted then
+        return false
+    end
+    local context_menu_id = ImHashStr("##ContextMenu", nil, tbl.ID)
+    if ImGui.BeginPopupEx(context_menu_id, bit.bor(ImGuiWindowFlags.AlwaysAutoResize, ImGuiWindowFlags.NoTitleBar, ImGuiWindowFlags.NoSavedSettings)) then
+        return true
+    end
+    tbl.IsContextPopupOpen = false
+    return false
+end
+
+--- @param label    string
+--- @param selected bool
+--- @param enabled  bool
+--- @return bool
+local function MenuItemForColumnReorder(label, selected, enabled)
+    local g = GImGui
+    local window = g.CurrentWindow
+    local label_size = ImGui.CalcTextSize(label, nil, true)
+    local offsets = window.DC.MenuColumns
+    local checkmark_w = IM_TRUNC(g.FontSize * 1.20)
+    local min_w = offsets:DeclColumns(0.0, label_size.x, 0.0, checkmark_w)
+    local stretch_w = ImMax(0.0, ImGui.GetContentRegionAvail().x - min_w)
+    local text_pos = ImVec2(window.DC.CursorPos.x, window.DC.CursorPos.y + window.DC.CurrLineTextBaseOffset)
+
+    local id = window:GetID(label)
+    local selectable_flags = bit.bor(ImGuiSelectableFlags.SelectOnRelease, ImGuiSelectableFlags.SpanAvailWidth)
+    if g.ActiveId == id then
+        selectable_flags = bit.bor(selectable_flags, ImGuiSelectableFlags.Highlight)
+    end
+    local has_been_moved = g.ActiveId == id and g.ActiveIdHasBeenEditedBefore
+
+    ImGui.BeginDisabled(not enabled)
+    local ret = ImGui.Selectable(label, false, selectable_flags, ImVec2(min_w, label_size.y)) and not has_been_moved
+    if bit.band(g.LastItemData.StatusFlags, ImGuiItemStatusFlags.Visible) ~= 0 and selected then
+        ImGui.RenderCheckMark(window.DrawList, text_pos + ImVec2(offsets.OffsetMark + stretch_w + g.FontSize * 0.40, g.FontSize * 0.134 * 0.5), ImGui.GetColorU32(ImGuiCol.Text), g.FontSize * 0.866)
+    end
+    ImGui.EndDisabled()
+    return ret
+end
+
+--- @param tbl                          ImGuiTable
+--- @param flags_for_section_to_display ImGuiTableFlags
+function ImGui.TableDrawDefaultContextMenu(tbl, flags_for_section_to_display)
+    local g = GImGui
+    local window = g.CurrentWindow
+    if window.SkipItems then
+        return
+    end
+
+    local want_separator = false
+    local context_column_n = (tbl.ContextPopupColumn >= 1 and tbl.ContextPopupColumn <= tbl.ColumnsCount) and tbl.ContextPopupColumn or -1
+    local context_column = context_column_n ~= -1 and tbl.Columns[context_column_n] or nil
+
+    -- Sizing
+    if bit.band(flags_for_section_to_display, ImGuiTableFlags.Resizable) ~= 0 then
+        if context_column ~= nil then
+            local can_resize = bit.band(context_column.Flags, ImGuiTableColumnFlags.NoResize) == 0 and context_column.IsEnabled
+            if ImGui.MenuItem(ImGui.LocalizeGetMsg(ImGuiLocKey.TableSizeOne), nil, false, can_resize) then
+                ImGui.TableSetColumnWidthAutoSingle(tbl, context_column_n)
+            end
+        end
+        local size_all_desc
+        if tbl.ColumnsEnabledFixedCount == tbl.ColumnsEnabledCount and bit.band(tbl.Flags, ImGuiTableFlags.SizingMask_) ~= ImGuiTableFlags.SizingFixedSame then
+            size_all_desc = ImGui.LocalizeGetMsg(ImGuiLocKey.TableSizeAllFit)
+        else
+            size_all_desc = ImGui.LocalizeGetMsg(ImGuiLocKey.TableSizeAllDefault)
+        end
+        if ImGui.MenuItem(size_all_desc, nil) then
+            ImGui.TableSetColumnWidthAutoAll(tbl)
+        end
+        want_separator = true
+    end
+
+    -- Reset Order/Visibility
+    if bit.band(flags_for_section_to_display, bit.bor(ImGuiTableFlags.Reorderable, ImGuiTableFlags.Hideable, ImGuiTableFlags.Resizable)) ~= 0 then
+        if ImGui.BeginMenu(ImGui.LocalizeGetMsg(ImGuiLocKey.TableReset)) then
+            if bit.band(flags_for_section_to_display, ImGuiTableFlags.Reorderable) ~= 0 then
+                if ImGui.MenuItem(ImGui.LocalizeGetMsg(ImGuiLocKey.TableResetOrder), nil, false, not tbl.IsDefaultDisplayOrder) then
+                    tbl.IsResetDisplayOrderRequest = true
+                end
+            end
+            if bit.band(flags_for_section_to_display, ImGuiTableFlags.Hideable) ~= 0 then
+                if ImGui.MenuItem(ImGui.LocalizeGetMsg(ImGuiLocKey.TableResetVisibility), nil, false, not tbl.IsDefaultVisibility) then
+                    tbl.IsResetVisibilityRequest = true
+                end
+            end
+            if bit.band(flags_for_section_to_display, ImGuiTableFlags.Resizable) ~= 0 then
+                if ImGui.MenuItem(ImGui.LocalizeGetMsg(ImGuiLocKey.TableResetSizing), nil, false) then
+                    tbl.IsResetSizesRequest = true
+                end
+            end
+            ImGui.EndMenu()
+        end
+    end
+
+    -- Hiding / Visibility
+    if bit.band(flags_for_section_to_display, ImGuiTableFlags.Hideable) ~= 0 then
+        if want_separator then
+            ImGui.Separator()
+        end
+        want_separator = true
+
+        local is_reordering = g.ActiveId ~= 0 and g.ActiveIdWindow == g.CurrentWindow and tbl.ReorderColumn ~= -1 and g.ActiveIdHasBeenEditedBefore
+        local reorder_src_order = is_reordering and tbl.Columns[tbl.ReorderColumn].DisplayOrder or -1
+        local reorder_min_order = is_reordering and TableGetMaxDisplayOrderAllowed(tbl, reorder_src_order, 1) or 1
+        local reorder_max_order = is_reordering and TableGetMaxDisplayOrderAllowed(tbl, reorder_src_order, tbl.ColumnsCount) or tbl.ColumnsCount
+        ImGui.PushItemFlag(ImGuiItemFlags.AutoClosePopups, false)
+        for order_n = 1, tbl.ColumnsCount do
+            local column_n = tbl.DisplayOrderToIndex[order_n]
+            local column = tbl.Columns[column_n]
+            if bit.band(column.Flags, ImGuiTableColumnFlags.Disabled) == 0 then
+                local name = ImGui.TableGetColumnNameEx(tbl, column_n)
+                if name == nil or name == "" then
+                    name = "<Unknown>"
+                end
+
+                -- Make sure we can't hide the last active column
+                local menu_item_enabled = bit.band(column.Flags, ImGuiTableColumnFlags.NoHide) == 0
+                if column.IsUserEnabled and tbl.ColumnsEnabledCount <= 1 then
+                    menu_item_enabled = false
+                end
+                if is_reordering and (column.DisplayOrder < reorder_min_order or column.DisplayOrder > reorder_max_order) then
+                    menu_item_enabled = false
+                end
+                if MenuItemForColumnReorder(name, column.IsUserEnabled, menu_item_enabled) then
+                    column.IsUserEnabledNextFrame = not column.IsUserEnabled
+                end
+
+                -- Drag to reorder
+                if ImGui.IsItemActive() and ImGui.IsMouseDragging(0) and g.ActiveIdSource == ImGuiInputSource.Mouse and bit.band(tbl.Flags, ImGuiTableFlags.Reorderable) ~= 0 then
+                    g.ActiveIdHasBeenEditedBefore = true
+                    tbl.ReorderColumn = column_n
+                    if not ImGui.IsItemHovered() then
+                        local reorder_dir = g.IO.MousePos.y < (g.LastItemData.Rect.Min.y + g.LastItemData.Rect.Max.y) * 0.5 and -1 or 1
+                        local reorder_amount = (reorder_dir < 0 and g.LastItemData.Rect.Min.y - g.IO.MousePos.y or g.IO.MousePos.y - g.LastItemData.Rect.Max.y) / g.LastItemData.Rect:GetHeight()
+                        local dst_order = column.DisplayOrder + math.ceil(reorder_amount) * reorder_dir
+                        ImGui.TableQueueSetColumnDisplayOrder(tbl, column_n, dst_order)
+                    end
+                end
+            end
+        end
+        ImGui.PopItemFlag()
+    end
+end
+
+--- @param settings          ImGuiTableSettings
+--- @param id                ImGuiID
+--- @param columns_count     int
+--- @param columns_count_max int
+local function TableSettingsInit(settings, id, columns_count, columns_count_max)
+    settings.ID = 0
+    settings.SaveFlags = ImGuiTableFlags.None
+    settings.RefScale = 0.0
+    settings.ColumnsCount = 0
+    settings.ColumnsCountMax = 0
+    ImGuiPackedDate_Copy(settings.LastUsedDate, ImGuiPackedDate())
+    settings.WantApply = false
+    local settings_column = settings:GetColumnSettings()
+    for n = 1, columns_count_max do
+        settings_column[n] = ImGuiTableColumnSettings()
+    end
+    settings.ID = id
+    settings.ColumnsCount = columns_count
+    settings.ColumnsCountMax = columns_count_max
+    settings.WantApply = true
+end
+
+--- @param id            ImGuiID
+--- @param columns_count int
+--- @return ImGuiTableSettings
+--- @return int # 1-based settings index
+function ImGui.TableSettingsCreate(id, columns_count)
+    local g = GImGui
+    local settings, settings_index = ImGui.TableSettingsFindByID(id)
+    if settings ~= nil then
+        if settings.ColumnsCountMax >= columns_count then
+            TableSettingsInit(settings, id, columns_count, settings.ColumnsCountMax)
+            return settings, settings_index
+        end
+        settings.ID = 0
+    end
+    settings = ImGuiTableSettings()
+    g.SettingsTables:push_back(settings)
+    TableSettingsInit(settings, id, columns_count, columns_count)
+    return settings, g.SettingsTables.Size
+end
+
+--- @param id ImGuiID
+--- @return ImGuiTableSettings?
+--- @return int? # 1-based settings index
+function ImGui.TableSettingsFindByID(id)
+    local g = GImGui
+    for n, settings in g.SettingsTables:iter() do
+        if settings.ID == id then
+            return settings, n
+        end
+    end
+    return nil
+end
+
+--- @param tbl ImGuiTable
+--- @return ImGuiTableSettings?
+function ImGui.TableGetBoundSettings(tbl)
+    if tbl.SettingsOffset == -1 then
+        return nil
+    end
+    local g = GImGui
+    local settings = g.SettingsTables.Data[tbl.SettingsOffset + 1]
+    IM_ASSERT(settings.ID == tbl.ID)
+    return settings
+end
+
 --- @param tbl ImGuiTable
 function ImGui.TableResetSettings(tbl)
     tbl.IsInitializing = true
@@ -1415,6 +1652,155 @@ function ImGui.TableResetSettings(tbl)
     tbl.IsResetAllRequest = false
     tbl.IsSettingsRequestLoad = false
     tbl.SettingsLoadedFlags = ImGuiTableFlags.None
+end
+
+--- @param tbl ImGuiTable
+function ImGui.TableSaveSettings(tbl)
+    tbl.IsSettingsDirty = false
+    if bit.band(tbl.Flags, ImGuiTableFlags.NoSavedSettings) ~= 0 then
+        return
+    end
+
+    local g = GImGui
+    local settings = ImGui.TableGetBoundSettings(tbl)
+    if settings ~= nil and tbl.ColumnsCount > settings.ColumnsCountMax then
+        settings.ID = 0
+        settings = nil
+    end
+    if settings == nil then
+        local settings_index
+        settings, settings_index = ImGui.TableSettingsCreate(tbl.ID, tbl.ColumnsCount)
+        tbl.SettingsOffset = settings_index - 1
+    end
+    settings.ColumnsCount = tbl.ColumnsCount
+    ImGuiPackedDate_Copy(settings.LastUsedDate, g.SessionDate)
+
+    IM_ASSERT(settings.ID == tbl.ID)
+    IM_ASSERT(settings.ColumnsCount == tbl.ColumnsCount and settings.ColumnsCountMax >= settings.ColumnsCount)
+    local column_settings = settings:GetColumnSettings()
+    local save_ref_scale = false
+    settings.SaveFlags = ImGuiTableFlags.None
+    for n = 1, tbl.ColumnsCount do
+        local column = tbl.Columns[n]
+        local column_setting = column_settings[n]
+        local width_or_weight = bit.band(column.Flags, ImGuiTableColumnFlags.WidthStretch) ~= 0 and column.StretchWeight or column.WidthRequest
+        column_setting.ID = column.ID
+        column_setting.WidthOrWeight = width_or_weight
+        column_setting.Index = n
+        column_setting.DisplayOrder = column.DisplayOrder
+        column_setting.SortOrder = column.SortOrder
+        column_setting.SortDirection = column.SortDirection
+        column_setting.IsEnabled = column.IsUserEnabled and 1 or 0
+        column_setting.IsStretch = bit.band(column.Flags, ImGuiTableColumnFlags.WidthStretch) ~= 0 and 1 or 0
+        if bit.band(column.Flags, ImGuiTableColumnFlags.WidthStretch) == 0 then
+            save_ref_scale = true
+        end
+
+        if width_or_weight ~= column.InitStretchWeightOrWidth then
+            settings.SaveFlags = bit.bor(settings.SaveFlags, ImGuiTableFlags.Resizable)
+        end
+        if column.DisplayOrder ~= n then
+            settings.SaveFlags = bit.bor(settings.SaveFlags, ImGuiTableFlags.Reorderable)
+        end
+        if column.SortOrder ~= -1 then
+            settings.SaveFlags = bit.bor(settings.SaveFlags, ImGuiTableFlags.Sortable, ImGuiTableFlags.Reorderable)
+        end
+        if column.IsUserEnabled ~= (bit.band(column.Flags, ImGuiTableColumnFlags.DefaultHide) == 0) then
+            settings.SaveFlags = bit.bor(settings.SaveFlags, ImGuiTableFlags.Hideable)
+        end
+    end
+    settings.SaveFlags = bit.band(settings.SaveFlags, tbl.Flags)
+    settings.RefScale = save_ref_scale and tbl.RefScale or 0.0
+
+    ImGui.MarkIniSettingsDirty()
+end
+
+--- @param tbl ImGuiTable
+function ImGui.TableLoadSettings(tbl)
+    local g = GImGui
+    if bit.band(tbl.Flags, ImGuiTableFlags.NoSavedSettings) ~= 0 then
+        tbl.IsSettingsRequestLoad = false
+        return
+    end
+
+    local settings
+    if tbl.SettingsOffset == -1 then
+        local settings_index
+        settings, settings_index = ImGui.TableSettingsFindByID(tbl.ID)
+        if settings == nil then
+            return
+        end
+        if settings.ColumnsCount ~= tbl.ColumnsCount then
+            tbl.IsSettingsDirty = true
+        end
+        tbl.SettingsOffset = settings_index - 1
+    else
+        settings = ImGui.TableGetBoundSettings(tbl)
+    end
+
+    tbl.SettingsLoadedFlags = settings.SaveFlags
+    tbl.RefScale = settings.RefScale
+    ImGuiPackedDate_Copy(settings.LastUsedDate, g.SessionDate)
+end
+
+--- @param tbl ImGuiTable
+function ImGui.TableLoadSettingsForColumns(tbl)
+    for n = 1, tbl.Columns:size() do
+        tbl.Columns[n].IsLoadedSettings = false
+    end
+    local settings = ImGui.TableGetBoundSettings(tbl)
+    if settings == nil then
+        return
+    end
+
+    tbl.SettingsLoadedFlags = bit.bor(tbl.SettingsLoadedFlags, ImGuiTableFlags.Reorderable)
+    local column_settings = settings:GetColumnSettings()
+
+    -- Fast path
+    local matches = 0
+    for n = 1, tbl.ColumnsCount do
+        if n > settings.ColumnsCount or column_settings[n].ID ~= tbl.Columns[n].ID then
+            break
+        end
+        ImGui.TableLoadSettingsForColumn(tbl.Columns[n], column_settings[n], settings.SaveFlags)
+        matches = matches + 1
+    end
+    if matches == settings.ColumnsCount then
+        return
+    end
+    local settings_start_n = matches + 1
+    for n = settings_start_n, settings.ColumnsCount do
+        column_settings[n].IsLoaded = false
+    end
+
+    -- Find matches for named columns
+    for column_n = 1, tbl.Columns:size() do
+        local column = tbl.Columns[column_n]
+        if column.ID ~= 0 and not column.IsLoadedSettings then
+            for n = settings_start_n, settings.ColumnsCount do
+                if column_settings[n].ID == column.ID and not column_settings[n].IsLoaded then
+                    ImGui.TableLoadSettingsForColumn(column, column_settings[n], settings.SaveFlags)
+                    matches = matches + 1
+                    break
+                end
+            end
+        end
+    end
+
+    -- Remaining entries are matched sequentially
+    local dst_idx = 1
+    for n = settings_start_n, settings.ColumnsCount do
+        if not column_settings[n].IsLoaded then
+            while dst_idx <= tbl.ColumnsCount and tbl.Columns[dst_idx].IsLoadedSettings do
+                dst_idx = dst_idx + 1
+            end
+            if dst_idx > tbl.ColumnsCount then
+                break
+            end
+            ImGui.TableLoadSettingsForColumn(tbl.Columns[dst_idx], column_settings[n], settings.SaveFlags)
+            dst_idx = dst_idx + 1
+        end
+    end
 end
 
 --- @param column          ImGuiTableColumn
