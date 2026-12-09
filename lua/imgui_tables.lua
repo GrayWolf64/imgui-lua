@@ -1359,9 +1359,10 @@ end
 --- @param init_width_or_weight? float
 --- @param user_data?            ImGuiID
 function ImGui.TableSetupColumn(label, flags, init_width_or_weight, user_data)
-    if flags == nil then flags = 0 end
+    if flags                == nil then flags                = 0   end
     if init_width_or_weight == nil then init_width_or_weight = 0.0 end
-    if user_data == nil then user_data = 0 end
+    if user_data            == nil then user_data            = 0   end
+
     local g = GImGui
     local tbl = g.CurrentTable
     IM_ASSERT_USER_ERROR_RET(tbl ~= nil, "Call should only be done while in BeginTable() scope!")
@@ -1507,6 +1508,7 @@ end
 --- @return string?
 function ImGui.TableGetColumnName(column_n)
     if column_n == nil then column_n = -1 end
+
     local g = GImGui
     local tbl = g.CurrentTable
     if not tbl then
@@ -1552,6 +1554,7 @@ end
 --- @return ImGuiTableColumnFlags
 function ImGui.TableGetColumnFlags(column_n)
     if column_n == nil then column_n = -1 end
+
     local g = GImGui
     local tbl = g.CurrentTable
     if not tbl then
@@ -1618,6 +1621,7 @@ end
 --- @param column_n? int # 1-based, -1 for current column
 function ImGui.TableSetBgColor(target, color, column_n)
     if column_n == nil then column_n = -1 end
+
     local g = GImGui
     local tbl = g.CurrentTable
     IM_ASSERT_USER_ERROR_RET(tbl ~= nil, "Call should only be done while in BeginTable() scope!")
@@ -1671,8 +1675,9 @@ end
 --- @param row_flags?      ImGuiTableRowFlags
 --- @param row_min_height? float
 function ImGui.TableNextRow(row_flags, row_min_height)
-    if row_flags == nil then row_flags = 0 end
+    if row_flags      == nil then row_flags      = 0   end
     if row_min_height == nil then row_min_height = 0.0 end
+
     local g = GImGui
     local tbl = g.CurrentTable
 
@@ -3043,6 +3048,7 @@ end
 --- @param column_n? int # 1-based, -1 for current column
 function ImGui.TableOpenContextMenu(column_n)
     if column_n == nil then column_n = -1 end
+
     local g = GImGui
     local tbl = g.CurrentTable
     if column_n == -1 and tbl.CurrentColumn ~= -1 then
