@@ -1050,10 +1050,10 @@ end
 
 local policies = {
     { Value = ImGuiTableFlags.None, Name = "Default", Tooltip = "Use default sizing policy:\n- ImGuiTableFlags.SizingFixedFit if ScrollX is on or if host window has ImGuiWindowFlags.AlwaysAutoResize.\n- ImGuiTableFlags.SizingStretchSame otherwise." },
-    { Value = ImGuiTableFlags.SizingFixedFit, Name = "ImGuiTableFlags.SizingFixedFit", Tooltip = "Columns default to _WidthFixed (if resizable) or _WidthAuto (if not resizable), matching contents width." },
+    { Value = ImGuiTableFlags.SizingFixedFit, Name = "ImGuiTableFlags.SizingFixedFit", Tooltip = "Columns default to .WidthFixed (if resizable) or .WidthAuto (if not resizable), matching contents width." },
     { Value = ImGuiTableFlags.SizingFixedSame, Name = "ImGuiTableFlags.SizingFixedSame", Tooltip = "Columns are all the same width, matching the maximum contents width.\nImplicitly disable ImGuiTableFlags.Resizable and enable ImGuiTableFlags.NoKeepColumnsVisible." },
-    { Value = ImGuiTableFlags.SizingStretchProp, Name = "ImGuiTableFlags.SizingStretchProp", Tooltip = "Columns default to _WidthStretch with weights proportional to their widths." },
-    { Value = ImGuiTableFlags.SizingStretchSame, Name = "ImGuiTableFlags.SizingStretchSame", Tooltip = "Columns default to _WidthStretch with same weights." },
+    { Value = ImGuiTableFlags.SizingStretchProp, Name = "ImGuiTableFlags.SizingStretchProp", Tooltip = "Columns default to .WidthStretch with weights proportional to their widths." },
+    { Value = ImGuiTableFlags.SizingStretchSame, Name = "ImGuiTableFlags.SizingStretchSame", Tooltip = "Columns default to .WidthStretch with same weights." },
 }
 
 local function EditTableSizingFlags(flags)
@@ -1089,36 +1089,36 @@ end
 
 local function EditTableColumnsFlags(flags)
     local pressed
-    pressed, flags = ImGui.CheckboxFlags("_Disabled", flags, ImGuiTableColumnFlags.Disabled); ImGui.SameLine(); HelpMarker("Master disable flag (also hide from context menu)")
-    pressed, flags = ImGui.CheckboxFlags("_DefaultHide", flags, ImGuiTableColumnFlags.DefaultHide)
-    pressed, flags = ImGui.CheckboxFlags("_DefaultSort", flags, ImGuiTableColumnFlags.DefaultSort)
-    pressed, flags = ImGui.CheckboxFlags("_WidthStretch", flags, ImGuiTableColumnFlags.WidthStretch)
+    pressed, flags = ImGui.CheckboxFlags(".Disabled", flags, ImGuiTableColumnFlags.Disabled); ImGui.SameLine(); HelpMarker("Master disable flag (also hide from context menu)")
+    pressed, flags = ImGui.CheckboxFlags(".DefaultHide", flags, ImGuiTableColumnFlags.DefaultHide)
+    pressed, flags = ImGui.CheckboxFlags(".DefaultSort", flags, ImGuiTableColumnFlags.DefaultSort)
+    pressed, flags = ImGui.CheckboxFlags(".WidthStretch", flags, ImGuiTableColumnFlags.WidthStretch)
     if pressed then flags = bit.band(flags, bit.bnot(bit.bxor(ImGuiTableColumnFlags.WidthMask_, ImGuiTableColumnFlags.WidthStretch))) end
-    pressed, flags = ImGui.CheckboxFlags("_WidthFixed", flags, ImGuiTableColumnFlags.WidthFixed)
+    pressed, flags = ImGui.CheckboxFlags(".WidthFixed", flags, ImGuiTableColumnFlags.WidthFixed)
     if pressed then flags = bit.band(flags, bit.bnot(bit.bxor(ImGuiTableColumnFlags.WidthMask_, ImGuiTableColumnFlags.WidthFixed))) end
-    pressed, flags = ImGui.CheckboxFlags("_NoResize", flags, ImGuiTableColumnFlags.NoResize)
-    pressed, flags = ImGui.CheckboxFlags("_NoReorder", flags, ImGuiTableColumnFlags.NoReorder)
-    pressed, flags = ImGui.CheckboxFlags("_NoHide", flags, ImGuiTableColumnFlags.NoHide)
-    pressed, flags = ImGui.CheckboxFlags("_NoClip", flags, ImGuiTableColumnFlags.NoClip)
-    pressed, flags = ImGui.CheckboxFlags("_NoSort", flags, ImGuiTableColumnFlags.NoSort)
-    pressed, flags = ImGui.CheckboxFlags("_NoSortAscending", flags, ImGuiTableColumnFlags.NoSortAscending)
-    pressed, flags = ImGui.CheckboxFlags("_NoSortDescending", flags, ImGuiTableColumnFlags.NoSortDescending)
-    pressed, flags = ImGui.CheckboxFlags("_NoHeaderLabel", flags, ImGuiTableColumnFlags.NoHeaderLabel)
-    pressed, flags = ImGui.CheckboxFlags("_NoHeaderWidth", flags, ImGuiTableColumnFlags.NoHeaderWidth)
-    pressed, flags = ImGui.CheckboxFlags("_PreferSortAscending", flags, ImGuiTableColumnFlags.PreferSortAscending)
-    pressed, flags = ImGui.CheckboxFlags("_PreferSortDescending", flags, ImGuiTableColumnFlags.PreferSortDescending)
-    pressed, flags = ImGui.CheckboxFlags("_IndentEnable", flags, ImGuiTableColumnFlags.IndentEnable); ImGui.SameLine(); HelpMarker("Default for column 1")
-    pressed, flags = ImGui.CheckboxFlags("_IndentDisable", flags, ImGuiTableColumnFlags.IndentDisable); ImGui.SameLine(); HelpMarker("Default for column >1")
-    pressed, flags = ImGui.CheckboxFlags("_AngledHeader", flags, ImGuiTableColumnFlags.AngledHeader)
+    pressed, flags = ImGui.CheckboxFlags(".NoResize", flags, ImGuiTableColumnFlags.NoResize)
+    pressed, flags = ImGui.CheckboxFlags(".NoReorder", flags, ImGuiTableColumnFlags.NoReorder)
+    pressed, flags = ImGui.CheckboxFlags(".NoHide", flags, ImGuiTableColumnFlags.NoHide)
+    pressed, flags = ImGui.CheckboxFlags(".NoClip", flags, ImGuiTableColumnFlags.NoClip)
+    pressed, flags = ImGui.CheckboxFlags(".NoSort", flags, ImGuiTableColumnFlags.NoSort)
+    pressed, flags = ImGui.CheckboxFlags(".NoSortAscending", flags, ImGuiTableColumnFlags.NoSortAscending)
+    pressed, flags = ImGui.CheckboxFlags(".NoSortDescending", flags, ImGuiTableColumnFlags.NoSortDescending)
+    pressed, flags = ImGui.CheckboxFlags(".NoHeaderLabel", flags, ImGuiTableColumnFlags.NoHeaderLabel)
+    pressed, flags = ImGui.CheckboxFlags(".NoHeaderWidth", flags, ImGuiTableColumnFlags.NoHeaderWidth)
+    pressed, flags = ImGui.CheckboxFlags(".PreferSortAscending", flags, ImGuiTableColumnFlags.PreferSortAscending)
+    pressed, flags = ImGui.CheckboxFlags(".PreferSortDescending", flags, ImGuiTableColumnFlags.PreferSortDescending)
+    pressed, flags = ImGui.CheckboxFlags(".IndentEnable", flags, ImGuiTableColumnFlags.IndentEnable); ImGui.SameLine(); HelpMarker("Default for column 1")
+    pressed, flags = ImGui.CheckboxFlags(".IndentDisable", flags, ImGuiTableColumnFlags.IndentDisable); ImGui.SameLine(); HelpMarker("Default for column >1")
+    pressed, flags = ImGui.CheckboxFlags(".AngledHeader", flags, ImGuiTableColumnFlags.AngledHeader)
     return flags
 end
 
 local function ShowTableColumnsStatusFlags(flags)
     local unused
-    unused, flags = ImGui.CheckboxFlags("_IsEnabled", flags, ImGuiTableColumnFlags.IsEnabled)
-    unused, flags = ImGui.CheckboxFlags("_IsVisible", flags, ImGuiTableColumnFlags.IsVisible)
-    unused, flags = ImGui.CheckboxFlags("_IsSorted", flags, ImGuiTableColumnFlags.IsSorted)
-    unused, flags = ImGui.CheckboxFlags("_IsHovered", flags, ImGuiTableColumnFlags.IsHovered)
+    unused, flags = ImGui.CheckboxFlags(".IsEnabled", flags, ImGuiTableColumnFlags.IsEnabled)
+    unused, flags = ImGui.CheckboxFlags(".IsVisible", flags, ImGuiTableColumnFlags.IsVisible)
+    unused, flags = ImGui.CheckboxFlags(".IsSorted", flags, ImGuiTableColumnFlags.IsSorted)
+    unused, flags = ImGui.CheckboxFlags(".IsHovered", flags, ImGuiTableColumnFlags.IsHovered)
 end
 
 local template_items_names = {
@@ -1277,7 +1277,7 @@ function DemoWindowTables()
         PushStyleCompact()
         pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags.Resizable", static.flags, ImGuiTableFlags.Resizable)
         pressed, static.flags = ImGui.CheckboxFlags("ImGuiTableFlags.BordersV", static.flags, ImGuiTableFlags.BordersV)
-        ImGui.SameLine(); HelpMarker("Using the _Resizable flag automatically enables the _BordersInnerV flag as well, " ..
+        ImGui.SameLine(); HelpMarker("Using the .Resizable flag automatically enables the .BordersInnerV flag as well, " ..
             "this is why the resize borders are still showing when unchecking this.")
         PopStyleCompact()
         if ImGui.BeginTable("table1", 3, static.flags) then
@@ -1295,7 +1295,7 @@ function DemoWindowTables()
 
     if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
     if ImGui.TreeNode("Resizable, fixed") then
-        HelpMarker("Using _Resizable + _SizingFixedFit flags.\n" ..
+        HelpMarker("Using .Resizable + .SizingFixedFit flags.\n" ..
             "Fixed-width columns generally makes more sense if you want to use horizontal scrolling.\n\n" ..
             "Double-click a column border to auto-fit the column to its contents.")
         PushStyleCompact()
@@ -1322,7 +1322,7 @@ function DemoWindowTables()
     if open_action ~= -1 then ImGui.SetNextItemOpen(open_action ~= 0) end
     if ImGui.TreeNode("Resizable, mixed") then
         HelpMarker("Using TableSetupColumn() to alter resizing policy on a per-column basis.\n\n" ..
-            "When combining Fixed and Stretch columns, generally you only want one, maybe two trailing columns to use _WidthStretch.")
+            "When combining Fixed and Stretch columns, generally you only want one, maybe two trailing columns to use .WidthStretch.")
         if table_demo_state.resizable_mixed == nil then
             table_demo_state.resizable_mixed = { flags = bit.bor(ImGuiTableFlags.SizingFixedFit, ImGuiTableFlags.RowBg, ImGuiTableFlags.Borders, ImGuiTableFlags.Resizable, ImGuiTableFlags.Reorderable, ImGuiTableFlags.Hideable) }
         end
@@ -1792,7 +1792,7 @@ function DemoWindowTables()
             end
             ImGui.EndTable()
         end
-        HelpMarker("Using TableSetupColumn() to setup explicit width.\n\nUnless _NoKeepColumnsVisible is set, " ..
+        HelpMarker("Using TableSetupColumn() to setup explicit width.\n\nUnless .NoKeepColumnsVisible is set, " ..
             "fixed columns with set width may still be shrunk down if there's not enough space in the host.")
         PushStyleCompact()
         pressed, tbl.flags3 = ImGui.CheckboxFlags("ImGuiTableFlags.NoKeepColumnsVisible", tbl.flags3, ImGuiTableFlags.NoKeepColumnsVisible)
@@ -2124,12 +2124,12 @@ function DemoWindowTables()
         end
         local tbl = table_demo_state.angled_headers
         local pressed
-        pressed, tbl.table_flags = ImGui.CheckboxFlags("_ScrollX", tbl.table_flags, ImGuiTableFlags.ScrollX)
-        pressed, tbl.table_flags = ImGui.CheckboxFlags("_ScrollY", tbl.table_flags, ImGuiTableFlags.ScrollY)
-        pressed, tbl.table_flags = ImGui.CheckboxFlags("_Resizable", tbl.table_flags, ImGuiTableFlags.Resizable)
-        pressed, tbl.table_flags = ImGui.CheckboxFlags("_Sortable", tbl.table_flags, ImGuiTableFlags.Sortable)
-        pressed, tbl.table_flags = ImGui.CheckboxFlags("_NoBordersInBody", tbl.table_flags, ImGuiTableFlags.NoBordersInBody)
-        pressed, tbl.table_flags = ImGui.CheckboxFlags("_HighlightHoveredColumn", tbl.table_flags, ImGuiTableFlags.HighlightHoveredColumn)
+        pressed, tbl.table_flags = ImGui.CheckboxFlags(".ScrollX", tbl.table_flags, ImGuiTableFlags.ScrollX)
+        pressed, tbl.table_flags = ImGui.CheckboxFlags(".ScrollY", tbl.table_flags, ImGuiTableFlags.ScrollY)
+        pressed, tbl.table_flags = ImGui.CheckboxFlags(".Resizable", tbl.table_flags, ImGuiTableFlags.Resizable)
+        pressed, tbl.table_flags = ImGui.CheckboxFlags(".Sortable", tbl.table_flags, ImGuiTableFlags.Sortable)
+        pressed, tbl.table_flags = ImGui.CheckboxFlags(".NoBordersInBody", tbl.table_flags, ImGuiTableFlags.NoBordersInBody)
+        pressed, tbl.table_flags = ImGui.CheckboxFlags(".HighlightHoveredColumn", tbl.table_flags, ImGuiTableFlags.HighlightHoveredColumn)
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8)
         tbl.frozen_cols = ImGui.SliderInt("Frozen columns", tbl.frozen_cols, 0, 2)
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8)
