@@ -8487,7 +8487,11 @@ function ImGui.PushStyleVar(idx, val)
     end
     local var = g.Style[var_info.Key]
     g.StyleVarStack:push_back(ImGuiStyleMod(idx, var))
-    g.Style[var_info.Key] = val
+    if var_info.Count == 1 then
+        g.Style[var_info.Key] = val
+    else
+        ImVec2_Copy(var, val)
+    end
 end
 
 --- @param idx   ImGuiStyleVar
