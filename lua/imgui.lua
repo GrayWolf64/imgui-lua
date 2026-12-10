@@ -12,6 +12,20 @@ IMGUI_DISABLE_DEBUG_TOOLS = false -- Disable metrics/debugger and other debug to
 -- NOTE: Changing this invalidates persisted string-derived IDs. You should choose the algorithm consistently across saves.
 IMGUI_USE_FNV1A = false -- Use legacy FNV-1a_32 hashing algorithm (which is deliberately chosen in early stages of this port)
 
+-- NOTE: Use fast bounded string searching in supported paths.
+-- LuaJIT can eliminate the temporary substrings used for bounded native searches on compiled traces,
+-- uncompiled paths may allocate and copy substrings.
+IMGUI_LJ_STRFIND = true -- Set false to _ALWAYS_ use the fallback paths (typically slower) that are functionally equivalent
+ImLJ = {}
+if IMGUI_LJ_STRFIND then
+    -- This is essentially bounded version of `string.find()`.
+    function ImLJ.StrFind(_str, _needle, _begin, _end)
+        local first, last = string.find(string.sub(_str, _begin, _end), _needle, 1, true)
+        if first ~= nil then return first + _begin - 1, last + _begin - 1 end
+        return nil
+    end
+end
+
 --- @type ImGuiContext?
 local GImGui = nil
 
@@ -4393,8 +4407,15 @@ function ImGui.FindRenderedTextEnd(text, text_end)
         text_end = text_len + 1
     end
 
-    text_display_end = ImMemchr(text, "##", 1) or text_end
-    text_display_end = ImMin(text_display_end, text_end)
+    if     type(text) == "string" then
+        text_display_end = math.min(string.find(text, "##", 1, true) or text_end, string.find(text, "\0", 1, true) or text_end, text_end)
+    elseif type(text) == "table" then
+        while text_display_end < text_end do
+            local c = text[text_display_end]
+            if c == 0 or (c == 35 and text[text_display_end + 1] == 35) then break end
+            text_display_end = text_display_end + 1
+        end
+    end
 
     return text_display_end
 end
