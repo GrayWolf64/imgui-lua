@@ -1706,7 +1706,6 @@ function ImGui.TableBeginRow(tbl)
     local window = tbl.InnerWindow
     IM_ASSERT(not tbl.IsInsideRow)
 
-    -- LUA: Row ordinals stay zero-based; column and cell-data indices are one-based
     tbl.CurrentRow = tbl.CurrentRow + 1
     tbl.CurrentColumn = -1
     tbl.RowBgColor[1], tbl.RowBgColor[2] = IM_COL32_DISABLE, IM_COL32_DISABLE
@@ -1907,7 +1906,6 @@ function ImGui.TableNextColumn()
         return false
     end
 
-    -- LUA: Advance the sentinel to the first one-based column
     local next_column = tbl.CurrentColumn == -1 and 1 or tbl.CurrentColumn + 1
     if tbl.IsInsideRow and next_column <= tbl.ColumnsCount then
         if tbl.CurrentColumn ~= -1 then
@@ -1975,7 +1973,6 @@ function ImGui.TableEndCell(tbl)
         ImGui.ErrorCheckUsingSetCursorPosToExtendParentBoundaries()
     end
 
-    -- LUA: Select the destination field instead of taking a scalar pointer
     local p_max_pos_x
     if bit.band(tbl.RowFlags, ImGuiTableRowFlags.Headers) ~= 0 then
         p_max_pos_x = "ContentMaxXHeadersUsed"
@@ -2683,7 +2680,6 @@ function ImGui.TableSortSpecsBuild(tbl)
     if tbl.SortSpecsCount == 0 then
         sort_specs = nil
     elseif tbl.SortSpecsCount == 1 then
-        -- LUA: one-element array, reusing the published view
         sort_specs = tbl.SortSpecs.Specs
         if sort_specs == nil or sort_specs[1] ~= tbl.SortSpecsSingle then
             sort_specs = { tbl.SortSpecsSingle }
@@ -2876,7 +2872,6 @@ function ImGui.TableHeader(label)
     ImGui.RenderTextEllipsis(window.DrawList, label_pos, ImVec2(ellipsis_max, bb.Max.y), ellipsis_max, label, label_end, label_size)
     local text_clipped = label_size.x > ellipsis_max - label_pos.x
     if text_clipped and hovered and g.ActiveId == 0 then
-        -- LUA: Slice the visible label because string.format does not support %.*s
         ImGui.SetItemTooltip("%s", string.sub(label, 1, label_end - 1))
     end
     if ImGui.IsPopupOpenRequestForItem(ImGuiPopupFlags.None, id) then
@@ -3004,7 +2999,6 @@ function ImGui.TableAngledHeadersRowEx(row_id, angle, max_label_width, data, dat
                 column.ContentMaxXHeadersIdeal = column.WorkMinX + ImCeil(label_lines * line_off_step_x - line_off_for_align_x)
                 column.ContentMaxXHeadersUsed = column.ContentMaxXHeadersIdeal
 
-                -- LUA: Keep the full string and advance a 1-based cursor in place of the label pointer
                 local label_name_begin = 1
                 while label_name_begin < label_name_end do
                     local label_name_eol = string.find(label_name, "\n", label_name_begin, true) or label_name_end
