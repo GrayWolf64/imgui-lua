@@ -921,7 +921,7 @@ function ImBitArraySetBitRange(arr, n, n2)
     end
 end
 
---- @alias ImBitArrayPtr ImU32[]|ImSpan<ImU32>
+--- @alias ImBitArrayPtr ImU32[]
 
 --- @alias ImBitArrayForNamedKeys ImBitArray
 
@@ -1800,160 +1800,6 @@ ImPool =
         pool[key] = nil
     end
 }
-
--- LUA: spans index a flat backing table using slot offsets instead of typed pointers
---- @class (exact) ImSpan<T>: { [integer]: T }
---- @field Data            table?
---- @field private _Offset int
---- @field private _Size   int
-local IM_SPAN = {}
-
---- @param key string|int
---- @return any
-function IM_SPAN:__index(key)
-    if type(key) == "number" then
-        IM_ASSERT(key >= 1 and key <= self._Size)
-        return self.Data[self._Offset + key]
-    end
-    return IM_SPAN[key]
-end
-
---- @param key   string|int
---- @param value any
-function IM_SPAN:__newindex(key, value)
-    if type(key) == "number" then
-        IM_ASSERT(key >= 1 and key <= self._Size)
-        self.Data[self._Offset + key] = value
-    else
-        rawset(self, key, value)
-    end
-end
-
---- @param data?   table
---- @param size?   int
---- @param offset? int # number of slots before the span
---- @return ImSpan
---- @nodiscard
-function ImSpan(data, size, offset)
-    return setmetatable({ Data = data, _Offset = offset or 0, _Size = size or 0 }, IM_SPAN)
-end
-
---- @param data    table?
---- @param size    int
---- @param offset? int # number of slots before the span
-function IM_SPAN:set(data, size, offset)
-    self.Data = data
-    self._Offset = offset or 0
-    self._Size = size
-end
-
-function IM_SPAN:clear()
-    self.Data = nil
-    self._Offset = 0
-    self._Size = 0
-end
-
---- @return bool
-function IM_SPAN:empty() return self._Size == 0 end
---- @return int
-function IM_SPAN:size() return self._Size end
-
---- @return int? # 1-based backing-table index
-function IM_SPAN:begin()
-    if self.Data == nil then
-        return nil
-    end
-    return self._Offset + 1
-end
-
---- @return int? # exclusive backing-table index
-function IM_SPAN:end_()
-    if self.Data == nil then
-        return nil
-    end
-    return self._Offset + self._Size + 1
-end
-
---- @param it int # 1-based backing-table index
---- @return int # 1-based span index
-function IM_SPAN:index_from_ptr(it)
-    IM_ASSERT(it > self._Offset and it <= self._Offset + self._Size)
-    return it - self._Offset
-end
-
---- @param dest ImSpan
---- @param src  ImSpan
-function ImSpan_Copy(dest, src)
-    local first = src:begin()
-    dest:set(src.Data, src:size(), first ~= nil and first - 1 or 0)
-end
-
--- LUA: sizes use slots instead of bytes; no alignment
---- @class (exact) ImSpanAllocator<CHUNKS>
---- @field BasePtr         table?
---- @field CurrOff         int
---- @field CurrIdx         int
---- @field Offsets         int[]
---- @field Sizes           int[]
---- @field private _Chunks int
-local IM_SPAN_ALLOCATOR = {}
-IM_SPAN_ALLOCATOR.__index = IM_SPAN_ALLOCATOR
-
---- @param CHUNKS int
---- @return ImSpanAllocator
---- @nodiscard
-function ImSpanAllocator(CHUNKS)
-    local this = setmetatable({ BasePtr = nil, CurrOff = 0, CurrIdx = 1, Offsets = {}, Sizes = {}, _Chunks = CHUNKS }, IM_SPAN_ALLOCATOR)
-    for n = 1, CHUNKS do
-        this.Offsets[n] = 0
-        this.Sizes[n] = 0
-    end
-    return this
-end
-
---- @param n  int # 1-based chunk index
---- @param sz size_t
-function IM_SPAN_ALLOCATOR:Reserve(n, sz)
-    IM_ASSERT(n == self.CurrIdx and n <= self._Chunks)
-    self.Offsets[n] = self.CurrOff
-    self.Sizes[n] = sz
-    self.CurrIdx = self.CurrIdx + 1
-    self.CurrOff = self.CurrOff + sz
-end
-
--- _NOT_ `GetArenaSizeInBytes`!
---- @return int
-function IM_SPAN_ALLOCATOR:GetArenaSizeInSlots()
-    return self.CurrOff
-end
-
---- @param base_ptr table
-function IM_SPAN_ALLOCATOR:SetArenaBasePtr(base_ptr)
-    self.BasePtr = base_ptr
-end
-
---- @param n int # 1-based chunk index
---- @return int # 1-based backing-table index
-function IM_SPAN_ALLOCATOR:GetSpanPtrBegin(n)
-    IM_ASSERT(n >= 1 and n <= self._Chunks and self.CurrIdx == self._Chunks + 1)
-    return self.Offsets[n] + 1
-end
-
---- @param n int # 1-based chunk index
---- @return int # exclusive backing-table index
-function IM_SPAN_ALLOCATOR:GetSpanPtrEnd(n)
-    IM_ASSERT(n >= 1 and n <= self._Chunks and self.CurrIdx == self._Chunks + 1)
-    return self.Offsets[n] + self.Sizes[n] + 1
-end
-
---- @param n     int # 1-based chunk index
---- @param owner table
---- @param field string|int
-function IM_SPAN_ALLOCATOR:GetSpan(n, owner, field)
-    local first = self:GetSpanPtrBegin(n)
-    local last = self:GetSpanPtrEnd(n)
-    owner[field] = ImSpan(self.BasePtr, last - first, first - 1)
-end
 
 --- @class ImGuiTextIndex
 --- @field Offsets   ImVector<int>
@@ -3192,11 +3038,10 @@ end
 --- @class (exact) ImGuiTable
 --- @field ID                         ImGuiID
 --- @field Flags                      ImGuiTableFlags
---- @field RawData                    table?
 --- @field TempData                   ImGuiTableTempData?
---- @field Columns                    ImSpan<ImGuiTableColumn>
---- @field DisplayOrderToIndex        ImSpan<ImGuiTableColumnIdx>
---- @field RowCellData                ImSpan<ImGuiTableCellData>
+--- @field Columns                    ImGuiTableColumn[]
+--- @field DisplayOrderToIndex        ImGuiTableColumnIdx[]
+--- @field RowCellData                ImGuiTableCellData[]
 --- @field EnabledMaskByDisplayOrder  ImBitArrayPtr?
 --- @field EnabledMaskByIndex         ImBitArrayPtr?
 --- @field VisibleMaskByIndex         ImBitArrayPtr?
@@ -3317,11 +3162,10 @@ function ImGuiTable()
     return {
         ID                         = 0,
         Flags                      = 0,
-        RawData                    = nil,
         TempData                   = nil,
-        Columns                    = ImSpan(),
-        DisplayOrderToIndex        = ImSpan(),
-        RowCellData                = ImSpan(),
+        Columns                    = {},
+        DisplayOrderToIndex        = {},
+        RowCellData                = {},
         EnabledMaskByDisplayOrder  = nil,
         EnabledMaskByIndex         = nil,
         VisibleMaskByIndex         = nil,
@@ -3446,8 +3290,7 @@ end
 --- @field BorderOuterSizes             ImRect
 --- @field AngledHeadersRequests        ImVector<ImGuiTableHeaderData>
 --- @field ReconcileColumnsRequests     ImVector<ImGuiTableReconcileColumnData>
---- @field OldColumnsRawData            table?
---- @field OldColumnsData               ImSpan<ImGuiTableColumn>
+--- @field OldColumnsData               ImGuiTableColumn[]?
 --- @field UserOuterSize                ImVec2
 --- @field DrawSplitter                 ImDrawListSplitter
 --- @field HostBackupWorkRect           ImRect
@@ -3472,8 +3315,7 @@ function ImGuiTableTempData()
         AngledHeadersRequests        = ImVector(ImGuiTableHeaderData),
 
         ReconcileColumnsRequests     = ImVector(ImGuiTableReconcileColumnData),
-        OldColumnsRawData            = nil,
-        OldColumnsData               = ImSpan(),
+        OldColumnsData               = nil,
 
         UserOuterSize                = ImVec2(0.0, 0.0),
         DrawSplitter                 = ImDrawListSplitter(),

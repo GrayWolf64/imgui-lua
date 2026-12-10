@@ -282,17 +282,15 @@ function ImGui.BeginTableEx(name, id, columns_count, flags, outer_size, inner_wi
     temp_data.LastTimeActive = g.Time
     tbl.MemoryCompacted = false
 
-    local old_columns_count = tbl.Columns:size()
+    local old_columns_count = #tbl.Columns
     if old_columns_count ~= 0 and old_columns_count ~= columns_count then
-        IM_ASSERT(temp_data.OldColumnsRawData == nil)
-        temp_data.OldColumnsRawData = tbl.RawData
-        ImSpan_Copy(temp_data.OldColumnsData, tbl.Columns)
-        for n = 1, temp_data.OldColumnsData:size() do
+        IM_ASSERT(temp_data.OldColumnsData == nil)
+        temp_data.OldColumnsData = tbl.Columns
+        for n = 1, #temp_data.OldColumnsData do
             temp_data.OldColumnsData[n].IsNeedReconcileSrc = true
         end
-        tbl.RawData = nil
     end
-    if tbl.RawData == nil then
+    if old_columns_count ~= columns_count then
         ImGui.TableBeginInitMemory(tbl, columns_count)
         tbl.IsInitializing = true
     end
@@ -318,7 +316,7 @@ function ImGui.BeginTableEx(name, id, columns_count, flags, outer_size, inner_wi
         tbl.HoveredColumnBorder = -1
         for n = 1, columns_count do
             local column = tbl.Columns[n]
-            if temp_data.OldColumnsData.Data ~= nil and n <= temp_data.OldColumnsData:size() then
+            if temp_data.OldColumnsData ~= nil and n <= #temp_data.OldColumnsData then
                 ImGuiTableColumn_Copy(column, temp_data.OldColumnsData[n])
             else
                 local width_auto = column.WidthAuto
@@ -346,29 +344,22 @@ end
 --- @param tbl           ImGuiTable
 --- @param columns_count int
 function ImGui.TableBeginInitMemory(tbl, columns_count)
-    -- Allocate single buffer for our arrays
     local columns_bit_array_size = ImBitArrayGetStorageSizeInBytes(columns_count) / 4
-    local span_allocator = ImSpanAllocator(6)
-    span_allocator:Reserve(1, columns_count)
-    span_allocator:Reserve(2, columns_count)
-    span_allocator:Reserve(3, columns_count)
-    for n = 4, 6 do
-        span_allocator:Reserve(n, columns_bit_array_size)
-    end
-    tbl.RawData = {}
-    for n = 1, span_allocator:GetArenaSizeInSlots() do
-        tbl.RawData[n] = 0
-    end
-    span_allocator:SetArenaBasePtr(tbl.RawData)
-    span_allocator:GetSpan(1, tbl, "Columns")
-    span_allocator:GetSpan(2, tbl, "DisplayOrderToIndex")
-    span_allocator:GetSpan(3, tbl, "RowCellData")
-    span_allocator:GetSpan(4, tbl, "EnabledMaskByDisplayOrder")
-    span_allocator:GetSpan(5, tbl, "EnabledMaskByIndex")
-    span_allocator:GetSpan(6, tbl, "VisibleMaskByIndex")
+    tbl.Columns = {}
+    tbl.DisplayOrderToIndex = {}
+    tbl.RowCellData = {}
+    tbl.EnabledMaskByDisplayOrder = {}
+    tbl.EnabledMaskByIndex = {}
+    tbl.VisibleMaskByIndex = {}
     for n = 1, columns_count do
         tbl.Columns[n] = ImGuiTableColumn(true)
+        tbl.DisplayOrderToIndex[n] = 0
         tbl.RowCellData[n] = ImGuiTableCellData()
+    end
+    for n = 1, columns_bit_array_size do
+        tbl.EnabledMaskByDisplayOrder[n] = 0
+        tbl.EnabledMaskByIndex[n] = 0
+        tbl.VisibleMaskByIndex[n] = 0
     end
 end
 
@@ -585,11 +576,7 @@ function ImGui.TableUpdateLayout(tbl)
     if temp_data.ReconcileColumnsRequests.Size > 0 then
         ImGui.TableReconcileColumns(tbl)
     end
-    if temp_data.OldColumnsRawData ~= nil then
-        ImGui.MemFree(temp_data, "OldColumnsRawData")
-        temp_data.OldColumnsRawData = nil
-        temp_data.OldColumnsData:clear()
-    end
+    temp_data.OldColumnsData = nil
 
     -- Apply columns settings
     if tbl.IsSettingsRequestLoad then
@@ -1392,7 +1379,7 @@ function ImGui.TableSetupColumn(label, flags, init_width_or_weight, user_data)
         TableSetupColumnApply(tbl, column_idx, column_id, name_offset, flags, init_width_or_weight, user_data)
         column.IsNeedReconcileSrc = false
         column.IsNeedReconcileDst = false
-        if column_idx <= tbl.TempData.OldColumnsData:size() then
+        if tbl.TempData.OldColumnsData ~= nil and column_idx <= #tbl.TempData.OldColumnsData then
             tbl.TempData.OldColumnsData[column_idx].IsNeedReconcileSrc = false
         end
         return
@@ -1416,7 +1403,7 @@ end
 function ImGui.TableReconcileColumns(tbl)
     local temp_data = tbl.TempData
     local dst_columns = tbl.Columns
-    local src_columns = temp_data.OldColumnsData:empty() and tbl.Columns or temp_data.OldColumnsData
+    local src_columns = temp_data.OldColumnsData or tbl.Columns
 
     -- Find matches for named columns
     local matches = 0
@@ -1424,7 +1411,7 @@ function ImGui.TableReconcileColumns(tbl)
     for request_n = 1, reconcile_requests.Size do
         local reconcile_data = reconcile_requests.Data[request_n]
         if reconcile_data.ID ~= 0 then
-            for src_n = 1, src_columns:size() do
+            for src_n = 1, #src_columns do
                 local src_column = src_columns[src_n]
                 if src_column.ID == reconcile_data.ID and src_column.IsNeedReconcileSrc then
                     local dst_column = dst_columns[reconcile_data.ColumnNewIdx]
@@ -1443,7 +1430,7 @@ function ImGui.TableReconcileColumns(tbl)
     -- Remaining entries are matched sequentially
     local dst_idx = 1
     if matches ~= reconcile_requests.Size then
-        for src_n = 1, src_columns:size() do
+        for src_n = 1, #src_columns do
             local src_column = src_columns[src_n]
             if not src_column.IsNeedReconcileSrc then
                 goto __CONTINUE__
@@ -2363,9 +2350,9 @@ function ImGui.TableMergeDrawChannels(tbl)
         masks[n] = 0
     end
     for n = 1, 4 do
-        merge_groups[n] = { ClipRect = ImRect(), ChannelsCount = 0, ChannelsMask = ImSpan(masks, mask_words, mask_words * (n - 1)) }
+        merge_groups[n] = { ClipRect = ImRect(), ChannelsCount = 0, ChannelsMaskOffset = mask_words * 32 * (n - 1) }
     end
-    local remaining_mask = ImSpan(masks, mask_words, mask_words * 4)
+    local remaining_mask_offset = mask_words * 32 * 4
 
     -- 1. Scan channels and take note of those which can be merged
     for column_n = 1, tbl.ColumnsCount do
@@ -2404,7 +2391,7 @@ function ImGui.TableMergeDrawChannels(tbl)
             if merge_group.ChannelsCount == 0 then
                 ImRect_Copy(merge_group.ClipRect, ImRect(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX))
             end
-            ImBitArraySetBit(merge_group.ChannelsMask, channel_no)
+            ImBitArraySetBit(masks, merge_group.ChannelsMaskOffset + channel_no)
             merge_group.ChannelsCount = merge_group.ChannelsCount + 1
             merge_group.ClipRect:Add(src_channel._CmdBuffer.Data[1].ClipRect:ToRect())
             merge_group_mask = bit.bor(merge_group_mask, bit.lshift(1, merge_group_n))
@@ -2421,8 +2408,8 @@ function ImGui.TableMergeDrawChannels(tbl)
         g.DrawChannelsTempMergeBuffer:resize(splitter._Count - LEADING_DRAW_CHANNELS)
         local dst_tmp = g.DrawChannelsTempMergeBuffer.Data
         local dst_tmp_n = 1
-        ImBitArraySetBitRange(remaining_mask, LEADING_DRAW_CHANNELS, splitter._Count)
-        ImBitArrayClearBit(remaining_mask, tbl.Bg2DrawChannelUnfrozen)
+        ImBitArraySetBitRange(masks, remaining_mask_offset + LEADING_DRAW_CHANNELS, remaining_mask_offset + splitter._Count)
+        ImBitArrayClearBit(masks, remaining_mask_offset + tbl.Bg2DrawChannelUnfrozen)
         IM_ASSERT(not has_freeze_v or tbl.Bg2DrawChannelUnfrozen ~= 1)
         local remaining_count = splitter._Count - (has_freeze_v and LEADING_DRAW_CHANNELS + 1 or LEADING_DRAW_CHANNELS)
         local host_rect = ImRect()
@@ -2448,17 +2435,19 @@ function ImGui.TableMergeDrawChannels(tbl)
                     merge_clip_rect.Max.y = ImMax(merge_clip_rect.Max.y, host_rect.Max.y)
                 end
                 remaining_count = remaining_count - merge_group.ChannelsCount
+                local remaining_mask_word_offset = remaining_mask_offset / 32
+                local channels_mask_word_offset = merge_group.ChannelsMaskOffset / 32
                 for n = 1, mask_words do
-                    remaining_mask[n] = bit.band(remaining_mask[n], bit.bnot(merge_group.ChannelsMask[n]))
+                    masks[remaining_mask_word_offset + n] = bit.band(masks[remaining_mask_word_offset + n], bit.bnot(masks[channels_mask_word_offset + n]))
                 end
                 for n = 0, splitter._Count - 1 do
                     if merge_channels_count == 0 then
                         break
                     end
-                    if not IM_BITARRAY_TESTBIT(merge_group.ChannelsMask, n) then
+                    if not IM_BITARRAY_TESTBIT(masks, merge_group.ChannelsMaskOffset + n) then
                         goto __CONTINUE__
                     end
-                    IM_BITARRAY_CLEARBIT(merge_group.ChannelsMask, n)
+                    IM_BITARRAY_CLEARBIT(masks, merge_group.ChannelsMaskOffset + n)
                     merge_channels_count = merge_channels_count - 1
                     local channel = splitter._Channels.Data[n + 1]
                     IM_ASSERT(channel._CmdBuffer.Size == 1 and merge_clip_rect:Contains(channel._CmdBuffer.Data[1].ClipRect:ToRect()))
@@ -2480,7 +2469,7 @@ function ImGui.TableMergeDrawChannels(tbl)
             if remaining_count == 0 then
                 break
             end
-            if not IM_BITARRAY_TESTBIT(remaining_mask, n) then
+            if not IM_BITARRAY_TESTBIT(masks, remaining_mask_offset + n) then
                 goto __CONTINUE__
             end
             local channel = splitter._Channels.Data[n + 1]
@@ -3376,7 +3365,7 @@ end
 
 --- @param tbl ImGuiTable
 function ImGui.TableLoadSettingsForColumns(tbl)
-    for n = 1, tbl.Columns:size() do
+    for n = 1, #tbl.Columns do
         tbl.Columns[n].IsLoadedSettings = false
     end
     local settings = ImGui.TableGetBoundSettings(tbl)
@@ -3405,7 +3394,7 @@ function ImGui.TableLoadSettingsForColumns(tbl)
     end
 
     -- Find matches for named columns
-    for column_n = 1, tbl.Columns:size() do
+    for column_n = 1, #tbl.Columns do
         local column = tbl.Columns[column_n]
         if column.ID ~= 0 and not column.IsLoadedSettings then
             for n = settings_start_n, settings.ColumnsCount do
