@@ -6380,7 +6380,7 @@ function IM_FONT:RenderText(draw_list, size, pos, col, clip_rect, text, text_beg
     local s = text_begin
     if y + line_height < clip_rect.y then
         while y + line_height < clip_rect.y and s < text_end do
-            local line_end = ImMemchr(text, '\n', s)
+            local line_end = ImStd.ImMemchr(text, '\n', s, text_end - s)
             if word_wrap_enabled then
                 s = ImFontCalcWordWrapPositionEx(self, size, text, s, (line_end ~= nil) and line_end or text_end, wrap_width, flags)
                 s = ImTextCalcWordWrapNextLineStart(text, s, text_end, flags)
@@ -6396,7 +6396,7 @@ function IM_FONT:RenderText(draw_list, size, pos, col, clip_rect, text, text_beg
         local s_end = s
         local y_end = y
         while (y_end < clip_rect.w and s_end < text_end) do
-            local _end = ImMemchr(text, '\n', s_end)
+            local _end = ImStd.ImMemchr(text, '\n', s_end, text_end - s_end)
             s_end = (_end ~= nil) and (_end + 1) or text_end
             y_end = y_end + line_height
         end

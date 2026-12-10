@@ -77,7 +77,7 @@ function ImGui.TextEx(text, text_end, flags)
             if lines_skippable > 0 then
                 local lines_skipped = 0
                 while line < text_end and lines_skipped < lines_skippable do
-                    local line_end = ImMemchr(text, "\n", line)
+                    local line_end = ImStd.ImMemchr(text, "\n", line, text_end - line)
                     if not line_end then
                         line_end = text_end
                     end
@@ -99,7 +99,7 @@ function ImGui.TextEx(text, text_end, flags)
                     break
                 end
 
-                local line_end = ImMemchr(text, "\n", line)
+                local line_end = ImStd.ImMemchr(text, "\n", line, text_end - line)
                 if not line_end then
                     line_end = text_end
                 end
@@ -115,7 +115,7 @@ function ImGui.TextEx(text, text_end, flags)
 
             local lines_skipped = 0
             while line < text_end do
-                local line_end = ImMemchr(text, "\n", line)
+                local line_end = ImStd.ImMemchr(text, "\n", line, text_end - line)
                 if not line_end then
                     line_end = text_end
                 end
@@ -4702,7 +4702,7 @@ local function InputTextLineIndexBuild(flags, line_index, buf, buf_end, wrap_wid
                 line_index.Offsets:push_back(s - 1)
             end
             size = size + 1
-            s = ImMemchr(buf, 10, s) --[[@as int]] -- FIXME:
+            s = ImStd.ImMemchr(buf, 10, s, buf_end - s)
 
             if s then s = s + 1 else s = buf_end end
         end
@@ -4716,7 +4716,7 @@ local function InputTextLineIndexBuild(flags, line_index, buf, buf_end, wrap_wid
             end
             size = size + 1
 
-            s_eol = ImMemchr(buf, 10, s)
+            s_eol = ImStd.strchr(buf, 10, s)
             if s_eol ~= nil then
                 goto __CONTINUE__
             end

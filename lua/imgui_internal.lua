@@ -389,49 +389,82 @@ function ImDot(a, b) return a[1] * b[1] + a[2] * b[2] end
 --- @nodiscard
 function ImMul(lhs, rhs) return ImVec2(lhs[1] * rhs[1], lhs[2] * rhs[2]) end
 
---- @param str    char[]
+--- @param str    ImString
 --- @param begin? int
 function ImStd.ImStrlen(str, begin)
     if begin == nil then begin = 1 end
 
-    local l = #str
-
-    for i = begin, l do
-        if str[i] == 0 then
-            return i - begin
+    if     type(str) == "table" then
+        for i = begin, #str do
+            if str[i] == 0 then
+                return i - begin
+            end
         end
+    elseif type(str) == "string" then
+        return (string.find(str, "\0", begin, true) or (#str + 1)) - begin
     end
 
     IM_ASSERT(false)
 end
 
--- FIXME: should also accept count?
--- FIXME: avoid dynamic type checking?
--- string.find with patterns disabled
---- @param str        string|char[]
---- @param s          string|char
---- @param start_pos? int
---- @return int?
-function ImMemchr(str, s, start_pos)
-    local start = start_pos or 1
-    if start < 1 then start = 1 end
+--- @param str       ImString
+--- @param s         string|char
+--- @param start_pos int
+--- @param count     int
+--- @return int? # Absolute 1-based index
+function ImStd.ImMemchr(str, s, start_pos, count)
+    IM_ASSERT(start_pos >= 1 and count >= 0 and start_pos + count <= #str + 1)
+    if count == 0 then return nil end
 
-    if type(str) == "table" then
-        for i = start, #str do
-            if str[i] == 0 then break end
-
-            if str[i] == s then
-                return i
-            end
+    if     type(str) == "table" then
+        if type(s) == "string" then IM_ASSERT(#s == 1) s = string.byte(s) end
+        for i = start_pos, start_pos + count - 1 do
+            if str[i] == s then return i end
         end
-
-        return nil
+    elseif type(str) == "string" then
+        if type(s) == "number" then IM_ASSERT(s >= 0 and s < 256) s = string.char(s) end
+        IM_ASSERT(#s == 1)
+        local pos = string.find(str, s, start_pos, true)
+        if pos ~= nil and pos < start_pos + count then return pos end
     end
 
-    --- @cast str string
-    local pos = string.find(str, s, start, true)
+    return nil
+end
 
-    return pos
+--- @param str        ImString
+--- @param s          string|char
+--- @param start_pos? int
+--- @return int? # Absolute 1-based index
+function ImStd.strchr(str, s, start_pos)
+    local start = start_pos or 1
+    IM_ASSERT(start >= 1 and start <= #str + 1)
+
+    if     type(str) == "table" then
+        if type(s) == "string" then IM_ASSERT(#s == 1) s = string.byte(s) end
+        for i = start, #str do
+            if str[i] == s then return i end
+            if str[i] == 0 then return nil end
+        end
+    elseif type(str) == "string" then
+        if type(s) == "number" then IM_ASSERT(s >= 0 and s < 256) s = string.char(s) end
+        IM_ASSERT(#s == 1)
+        if s == "\0" then return string.find(str, "\0", start, true) or (#str + 1) end
+        local pos = string.find(str, s, start, true)
+        if pos == nil then return nil end
+        -- check if there's a terminator before the found char
+if IMGUI_LJ_STRFIND then
+        -- NOTE: Only the prefix before the found char may be copied, not the remaining chars,
+        -- so we can probably afford the allocation/copy waste in uncompiled paths.
+        if ImLJ.StrFind(str, "\0", start, pos - 1) then return nil end
+else
+        for i = start, pos - 1 do
+            if string.byte(str, i) == 0 then return nil end
+        end
+end
+        return pos
+    end
+
+    return nil
 end
 
 IMGUI_FONT_SIZE_MAX                                = 512.0
