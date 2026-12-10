@@ -337,8 +337,8 @@ function ImGui.BeginTableEx(name, id, columns_count, flags, outer_size, inner_wi
         ImGui.TableLoadSettings(tbl)
     end
     inner_window.SkipItems = true
-    if tbl.ColumnsNames.Buf.Size > 0 then
-        tbl.ColumnsNames.Buf:resize(0)
+    for n = #tbl.ColumnsNames, 1, -1 do
+        tbl.ColumnsNames[n] = nil
     end
     return true
 end
@@ -1370,13 +1370,12 @@ function ImGui.TableSetupColumn(label, flags, init_width_or_weight, user_data)
     IM_ASSERT_USER_ERROR_RET(tbl.IsLayoutLocked == false, "TableSetupColumn(): need to call before first row!")
     IM_ASSERT(bit.band(flags, ImGuiTableColumnFlags.StatusMask_) == 0, "Illegal to pass StatusMask values to TableSetupColumn()")
 
-    -- Store name with its zero-terminator in the contiguous buffer
     local name_offset = -1
     local label_length = 0
     if label ~= nil and label ~= "" and string.byte(label, 1) ~= 0 then
-        label_length = (string.find(label, "\0", 1, true) or (#label + 1)) - 1
-        name_offset = tbl.ColumnsNames:size() + 1
-        tbl.ColumnsNames:append(string.sub(label, 1, label_length) .. "\0", label_length + 2)
+        label_length = ImStd.ImStrlen(label)
+        name_offset = #tbl.ColumnsNames + 1
+        tbl.ColumnsNames[name_offset] = string.sub(label, 1, label_length)
     end
     local column_id = name_offset ~= -1 and ImHashStr(label, label_length) or 0
 
@@ -1531,7 +1530,7 @@ function ImGui.TableGetColumnNameEx(tbl, column_n)
     if column.NameOffset == -1 then
         return ""
     end
-    return ImBuf2Str(tbl.ColumnsNames.Buf.Data, column.NameOffset)
+    return tbl.ColumnsNames[column.NameOffset]
 end
 
 --- @param column_n int # 1-based, negative for current column

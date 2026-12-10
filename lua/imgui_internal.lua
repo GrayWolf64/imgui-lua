@@ -3249,7 +3249,7 @@ end
 --- @field HostBackupInnerClipRect    ImRect
 --- @field OuterWindow                ImGuiWindow?
 --- @field InnerWindow                ImGuiWindow?
---- @field ColumnsNames               ImGuiTextBuffer
+--- @field ColumnsNames               string[] # No point in using `ImGuiTextBuffer` here.
 --- @field DrawSplitter               ImDrawListSplitter?
 --- @field InstanceDataFirst          ImGuiTableInstanceData
 --- @field InstanceDataExtra          ImVector<ImGuiTableInstanceData>
@@ -3374,7 +3374,7 @@ function ImGuiTable()
         HostBackupInnerClipRect    = ImRect(),
         OuterWindow                = nil,
         InnerWindow                = nil,
-        ColumnsNames               = ImGuiTextBuffer(),
+        ColumnsNames               = {},
         DrawSplitter               = nil,
         InstanceDataFirst          = ImGuiTableInstanceData(true),
         InstanceDataExtra          = ImVector(ImGuiTableInstanceData),
