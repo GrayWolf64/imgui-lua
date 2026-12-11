@@ -1623,10 +1623,10 @@ end
 --- @field Index       ImGuiKeyRoutingIndex[]
 --- @field Entries     ImVector<ImGuiKeyRoutingData>
 --- @field EntriesNext ImVector<ImGuiKeyRoutingData>
-local _ImGuiKeyRoutingTable = {}
-_ImGuiKeyRoutingTable.__index = _ImGuiKeyRoutingTable
+local IMGUI_KEY_ROUTING_TABLE = {}
+IMGUI_KEY_ROUTING_TABLE.__index = IMGUI_KEY_ROUTING_TABLE
 
-function _ImGuiKeyRoutingTable:Clear()
+function IMGUI_KEY_ROUTING_TABLE:Clear()
     for n = 1, ImGuiKey.NamedKey_COUNT do self.Index[n] = -1 end
     self.Entries:clear()
     self.EntriesNext:clear()
@@ -1638,7 +1638,7 @@ local function ImGuiKeyRoutingTable()
         Index       = {},
         Entries     = ImVector(),
         EntriesNext = ImVector()
-    }, _ImGuiKeyRoutingTable)
+    }, IMGUI_KEY_ROUTING_TABLE)
 
     this:Clear()
 
