@@ -7680,6 +7680,17 @@ function ImGui.NewFrame()
 
     ImGui.UpdateMouseWheel()
 
+    for table_id, last_time_active in pairs(g.TablesLastTimeActive) do
+        if last_time_active >= 0.0 and last_time_active < memory_compact_start_time then
+            ImGui.TableGcCompactTransientBuffers(ImPool.GetByKey(g.Tables, table_id))
+        end
+    end
+    for _, table_temp_data in g.TablesTempData:iter() do
+        table_temp_data.ReconcileColumnsRequests:clear()
+        if table_temp_data.LastTimeActive >= 0.0 and table_temp_data.LastTimeActive < memory_compact_start_time then
+            ImGui.TableGcCompactTransientBuffers(table_temp_data)
+        end
+    end
     if g.GcCompactAll then
         ImGui.GcCompactTransientMiscBuffers()
     end

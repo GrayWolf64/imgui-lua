@@ -3495,7 +3495,19 @@ end
 function ImGui.TableGcCompactTransientBuffers(tbl_or_temp_data)
     if tbl_or_temp_data.LastTimeActive == nil then
         --- @cast tbl_or_temp_data ImGuiTable
-        -- TODO: ImGuiTable overload
+        local g = GImGui
+        IM_ASSERT(not tbl_or_temp_data.MemoryCompacted)
+        tbl_or_temp_data.SortSpecs.Specs = nil
+        tbl_or_temp_data.SortSpecsMulti:clear()
+        tbl_or_temp_data.IsSortSpecsDirty = true
+        for n = #tbl_or_temp_data.ColumnsNames, 1, -1 do
+            tbl_or_temp_data.ColumnsNames[n] = nil
+        end
+        tbl_or_temp_data.MemoryCompacted = true
+        for n = 1, tbl_or_temp_data.ColumnsCount do
+            tbl_or_temp_data.Columns[n].NameOffset = -1
+        end
+        g.TablesLastTimeActive[tbl_or_temp_data.ID] = -1.0
     else
         --- @cast tbl_or_temp_data ImGuiTableTempData
         tbl_or_temp_data.AngledHeadersRequests:clear()
