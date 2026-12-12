@@ -627,86 +627,84 @@ function ImGui.TableUpdateLayout(tbl)
     local has_auto_fit_request, has_resizable = false, false
     local stretch_sum_width_auto, fixed_max_width_auto = 0.0, 0.0
     for order_n = 1, columns_count do
-        do
-            local column_n = tbl.DisplayOrderToIndex[order_n]
-            local column = tbl.Columns[column_n]
-            if tbl.DeclColumnsCount < column_n then
-                TableSetupColumnFlags(tbl, column, column_n, ImGuiTableColumnFlags.None)
-                column.NameOffset = -1
-                column.ID, column.UserData = 0, 0
-                column.InitStretchWeightOrWidth = -1.0
-            end
+        local column_n = tbl.DisplayOrderToIndex[order_n]
+        local column = tbl.Columns[column_n]
+        if tbl.DeclColumnsCount < column_n then
+            TableSetupColumnFlags(tbl, column, column_n, ImGuiTableColumnFlags.None)
+            column.NameOffset = -1
+            column.ID, column.UserData = 0, 0
+            column.InitStretchWeightOrWidth = -1.0
+        end
 
-            if bit.band(tbl.Flags, ImGuiTableFlags.Hideable) == 0 or bit.band(column.Flags, ImGuiTableColumnFlags.NoHide) ~= 0 then
-                column.IsUserEnabledNextFrame = true
-            end
-            if column.IsUserEnabled ~= column.IsUserEnabledNextFrame then
-                column.IsUserEnabled = column.IsUserEnabledNextFrame
-                tbl.IsSettingsDirty = true
-            end
-            column.IsEnabled = column.IsUserEnabled and bit.band(column.Flags, ImGuiTableColumnFlags.Disabled) == 0
-            column.IsJustCreated = false
-            if column.IsEnabled ~= (bit.band(column.Flags, ImGuiTableColumnFlags.DefaultHide) == 0) then
-                tbl.IsDefaultVisibility = false
-            end
-            if column_n ~= order_n then
-                tbl.IsDefaultDisplayOrder = false
-            end
-            if column.SortOrder ~= -1 and not column.IsEnabled then
-                tbl.IsSortSpecsDirty = true
-            end
-            if column.SortOrder > 0 and bit.band(tbl.Flags, ImGuiTableFlags.SortMulti) == 0 then
-                tbl.IsSortSpecsDirty = true
-            end
+        if bit.band(tbl.Flags, ImGuiTableFlags.Hideable) == 0 or bit.band(column.Flags, ImGuiTableColumnFlags.NoHide) ~= 0 then
+            column.IsUserEnabledNextFrame = true
+        end
+        if column.IsUserEnabled ~= column.IsUserEnabledNextFrame then
+            column.IsUserEnabled = column.IsUserEnabledNextFrame
+            tbl.IsSettingsDirty = true
+        end
+        column.IsEnabled = column.IsUserEnabled and bit.band(column.Flags, ImGuiTableColumnFlags.Disabled) == 0
+        column.IsJustCreated = false
+        if column.IsEnabled ~= (bit.band(column.Flags, ImGuiTableColumnFlags.DefaultHide) == 0) then
+            tbl.IsDefaultVisibility = false
+        end
+        if column_n ~= order_n then
+            tbl.IsDefaultDisplayOrder = false
+        end
+        if column.SortOrder ~= -1 and not column.IsEnabled then
+            tbl.IsSortSpecsDirty = true
+        end
+        if column.SortOrder > 0 and bit.band(tbl.Flags, ImGuiTableFlags.SortMulti) == 0 then
+            tbl.IsSortSpecsDirty = true
+        end
 
-            local start_auto_fit
-            if bit.band(column.Flags, ImGuiTableColumnFlags.WidthFixed) ~= 0 then
-                start_auto_fit = column.WidthRequest < 0.0
-            else
-                start_auto_fit = column.StretchWeight < 0.0
-            end
-            if start_auto_fit then
-                column.AutoFitQueue, column.CannotSkipItemsQueue = 7, 7
-            end
-            if not column.IsEnabled then
-                column.IndexWithinEnabledSet = -1
-                goto __CONTINUE__
-            end
+        local start_auto_fit
+        if bit.band(column.Flags, ImGuiTableColumnFlags.WidthFixed) ~= 0 then
+            start_auto_fit = column.WidthRequest < 0.0
+        else
+            start_auto_fit = column.StretchWeight < 0.0
+        end
+        if start_auto_fit then
+            column.AutoFitQueue, column.CannotSkipItemsQueue = 7, 7
+        end
+        if not column.IsEnabled then
+            column.IndexWithinEnabledSet = -1
+            goto __CONTINUE__
+        end
 
-            column.PrevEnabledColumn = prev_visible_column_idx
-            column.NextEnabledColumn = -1
-            if prev_visible_column_idx ~= -1 then
-                tbl.Columns[prev_visible_column_idx].NextEnabledColumn = column_n
-            else
-                tbl.LeftMostEnabledColumn = column_n
-            end
-            column.IndexWithinEnabledSet = tbl.ColumnsEnabledCount + 1
-            tbl.ColumnsEnabledCount = tbl.ColumnsEnabledCount + 1
-            ImBitArraySetBit(tbl.EnabledMaskByIndex, column_n - 1)
-            ImBitArraySetBit(tbl.EnabledMaskByDisplayOrder, column.DisplayOrder - 1)
-            prev_visible_column_idx = column_n
-            IM_ASSERT(column.IndexWithinEnabledSet <= column.DisplayOrder)
+        column.PrevEnabledColumn = prev_visible_column_idx
+        column.NextEnabledColumn = -1
+        if prev_visible_column_idx ~= -1 then
+            tbl.Columns[prev_visible_column_idx].NextEnabledColumn = column_n
+        else
+            tbl.LeftMostEnabledColumn = column_n
+        end
+        column.IndexWithinEnabledSet = tbl.ColumnsEnabledCount + 1
+        tbl.ColumnsEnabledCount = tbl.ColumnsEnabledCount + 1
+        ImBitArraySetBit(tbl.EnabledMaskByIndex, column_n - 1)
+        ImBitArraySetBit(tbl.EnabledMaskByDisplayOrder, column.DisplayOrder - 1)
+        prev_visible_column_idx = column_n
+        IM_ASSERT(column.IndexWithinEnabledSet <= column.DisplayOrder)
 
-            if not column.IsPreserveWidthAuto and tbl.InstanceCurrent == 0 then
-                column.WidthAuto = ImGui.TableGetColumnWidthAuto(tbl, column)
-            end
-            local column_is_resizable = bit.band(column.Flags, ImGuiTableColumnFlags.NoResize) == 0
-            if column_is_resizable then
-                has_resizable = true
-            end
-            if bit.band(column.Flags, ImGuiTableColumnFlags.WidthFixed) ~= 0 and column.InitStretchWeightOrWidth > 0.0 and not column_is_resizable then
-                column.WidthAuto = column.InitStretchWeightOrWidth
-            end
-            if column.AutoFitQueue ~= 0x00 then
-                has_auto_fit_request = true
-            end
-            if bit.band(column.Flags, ImGuiTableColumnFlags.WidthStretch) ~= 0 then
-                stretch_sum_width_auto = stretch_sum_width_auto + column.WidthAuto
-                count_stretch = count_stretch + 1
-            else
-                fixed_max_width_auto = ImMax(fixed_max_width_auto, column.WidthAuto)
-                count_fixed = count_fixed + 1
-            end
+        if not column.IsPreserveWidthAuto and tbl.InstanceCurrent == 0 then
+            column.WidthAuto = ImGui.TableGetColumnWidthAuto(tbl, column)
+        end
+        local column_is_resizable = bit.band(column.Flags, ImGuiTableColumnFlags.NoResize) == 0
+        if column_is_resizable then
+            has_resizable = true
+        end
+        if bit.band(column.Flags, ImGuiTableColumnFlags.WidthFixed) ~= 0 and column.InitStretchWeightOrWidth > 0.0 and not column_is_resizable then
+            column.WidthAuto = column.InitStretchWeightOrWidth
+        end
+        if column.AutoFitQueue ~= 0x00 then
+            has_auto_fit_request = true
+        end
+        if bit.band(column.Flags, ImGuiTableColumnFlags.WidthStretch) ~= 0 then
+            stretch_sum_width_auto = stretch_sum_width_auto + column.WidthAuto
+            count_stretch = count_stretch + 1
+        else
+            fixed_max_width_auto = ImMax(fixed_max_width_auto, column.WidthAuto)
+            count_fixed = count_fixed + 1
         end
         :: __CONTINUE__ ::
     end
@@ -731,44 +729,42 @@ function ImGui.TableUpdateLayout(tbl)
         if not IM_BITARRAY_TESTBIT(tbl.EnabledMaskByIndex, column_n - 1) then
             goto __CONTINUE__
         end
-        do
-            local column = tbl.Columns[column_n]
-            local column_is_resizable = bit.band(column.Flags, ImGuiTableColumnFlags.NoResize) == 0
-            if bit.band(column.Flags, ImGuiTableColumnFlags.WidthFixed) ~= 0 then
-                local width_auto = column.WidthAuto
-                if table_sizing_policy == ImGuiTableFlags.SizingFixedSame and (column.AutoFitQueue ~= 0x00 or not column_is_resizable) then
-                    width_auto = fixed_max_width_auto
-                end
-                if column.AutoFitQueue ~= 0x00 then
-                    column.WidthRequest = width_auto
-                elseif bit.band(column.Flags, ImGuiTableColumnFlags.WidthFixed) ~= 0 and not column_is_resizable and column.IsRequestOutput then
-                    column.WidthRequest = width_auto
-                end
-                if column.AutoFitQueue > 0x01 and tbl.IsInitializing and not column.IsPreserveWidthAuto then
-                    column.WidthRequest = ImMax(column.WidthRequest, tbl.MinColumnWidth * 4.0)
-                end
-                sum_width_requests = sum_width_requests + column.WidthRequest
-            else
-                if column.AutoFitQueue ~= 0x00 or column.StretchWeight < 0.0 or not column_is_resizable then
-                    if column.InitStretchWeightOrWidth > 0.0 then
-                        column.StretchWeight = column.InitStretchWeightOrWidth
-                    elseif table_sizing_policy == ImGuiTableFlags.SizingStretchProp then
-                        column.StretchWeight = (column.WidthAuto / stretch_sum_width_auto) * count_stretch
-                    else
-                        column.StretchWeight = 1.0
-                    end
-                end
-                stretch_sum_weights = stretch_sum_weights + column.StretchWeight
-                if tbl.LeftMostStretchedColumn == -1 or tbl.Columns[tbl.LeftMostStretchedColumn].DisplayOrder > column.DisplayOrder then
-                    tbl.LeftMostStretchedColumn = column_n
-                end
-                if tbl.RightMostStretchedColumn == -1 or tbl.Columns[tbl.RightMostStretchedColumn].DisplayOrder < column.DisplayOrder then
-                    tbl.RightMostStretchedColumn = column_n
+        local column = tbl.Columns[column_n]
+        local column_is_resizable = bit.band(column.Flags, ImGuiTableColumnFlags.NoResize) == 0
+        if bit.band(column.Flags, ImGuiTableColumnFlags.WidthFixed) ~= 0 then
+            local width_auto = column.WidthAuto
+            if table_sizing_policy == ImGuiTableFlags.SizingFixedSame and (column.AutoFitQueue ~= 0x00 or not column_is_resizable) then
+                width_auto = fixed_max_width_auto
+            end
+            if column.AutoFitQueue ~= 0x00 then
+                column.WidthRequest = width_auto
+            elseif bit.band(column.Flags, ImGuiTableColumnFlags.WidthFixed) ~= 0 and not column_is_resizable and column.IsRequestOutput then
+                column.WidthRequest = width_auto
+            end
+            if column.AutoFitQueue > 0x01 and tbl.IsInitializing and not column.IsPreserveWidthAuto then
+                column.WidthRequest = ImMax(column.WidthRequest, tbl.MinColumnWidth * 4.0)
+            end
+            sum_width_requests = sum_width_requests + column.WidthRequest
+        else
+            if column.AutoFitQueue ~= 0x00 or column.StretchWeight < 0.0 or not column_is_resizable then
+                if column.InitStretchWeightOrWidth > 0.0 then
+                    column.StretchWeight = column.InitStretchWeightOrWidth
+                elseif table_sizing_policy == ImGuiTableFlags.SizingStretchProp then
+                    column.StretchWeight = (column.WidthAuto / stretch_sum_width_auto) * count_stretch
+                else
+                    column.StretchWeight = 1.0
                 end
             end
-            column.IsPreserveWidthAuto = false
-            sum_width_requests = sum_width_requests + tbl.CellPaddingX * 2.0
+            stretch_sum_weights = stretch_sum_weights + column.StretchWeight
+            if tbl.LeftMostStretchedColumn == -1 or tbl.Columns[tbl.LeftMostStretchedColumn].DisplayOrder > column.DisplayOrder then
+                tbl.LeftMostStretchedColumn = column_n
+            end
+            if tbl.RightMostStretchedColumn == -1 or tbl.Columns[tbl.RightMostStretchedColumn].DisplayOrder < column.DisplayOrder then
+                tbl.RightMostStretchedColumn = column_n
+            end
         end
+        column.IsPreserveWidthAuto = false
+        sum_width_requests = sum_width_requests + tbl.CellPaddingX * 2.0
         :: __CONTINUE__ ::
     end
     tbl.ColumnsEnabledFixedCount = count_fixed
@@ -787,19 +783,17 @@ function ImGui.TableUpdateLayout(tbl)
         if not IM_BITARRAY_TESTBIT(tbl.EnabledMaskByIndex, column_n - 1) then
             goto __CONTINUE__
         end
-        do
-            local column = tbl.Columns[column_n]
-            if bit.band(column.Flags, ImGuiTableColumnFlags.WidthStretch) ~= 0 then
-                local weight_ratio = column.StretchWeight / stretch_sum_weights
-                column.WidthRequest = math.floor(ImMax(width_avail_for_stretched_columns * weight_ratio, tbl.MinColumnWidth) + 0.01)
-                width_remaining_for_stretched_columns = width_remaining_for_stretched_columns - column.WidthRequest
-            end
-            if column.NextEnabledColumn == -1 and tbl.LeftMostStretchedColumn ~= -1 then
-                column.Flags = bit.bor(column.Flags, ImGuiTableColumnFlags.NoDirectResize_)
-            end
-            column.WidthGiven = math.floor(ImMax(column.WidthRequest, tbl.MinColumnWidth))
-            tbl.ColumnsGivenWidth = tbl.ColumnsGivenWidth + column.WidthGiven
+        local column = tbl.Columns[column_n]
+        if bit.band(column.Flags, ImGuiTableColumnFlags.WidthStretch) ~= 0 then
+            local weight_ratio = column.StretchWeight / stretch_sum_weights
+            column.WidthRequest = math.floor(ImMax(width_avail_for_stretched_columns * weight_ratio, tbl.MinColumnWidth) + 0.01)
+            width_remaining_for_stretched_columns = width_remaining_for_stretched_columns - column.WidthRequest
         end
+        if column.NextEnabledColumn == -1 and tbl.LeftMostStretchedColumn ~= -1 then
+            column.Flags = bit.bor(column.Flags, ImGuiTableColumnFlags.NoDirectResize_)
+        end
+        column.WidthGiven = math.floor(ImMax(column.WidthRequest, tbl.MinColumnWidth))
+        tbl.ColumnsGivenWidth = tbl.ColumnsGivenWidth + column.WidthGiven
         :: __CONTINUE__ ::
     end
 
@@ -812,15 +806,13 @@ function ImGui.TableUpdateLayout(tbl)
             if not IM_BITARRAY_TESTBIT(tbl.EnabledMaskByDisplayOrder, order_n - 1) then
                 goto __CONTINUE__
             end
-            do
-                local column = tbl.Columns[tbl.DisplayOrderToIndex[order_n]]
-                if bit.band(column.Flags, ImGuiTableColumnFlags.WidthStretch) == 0 then
-                    goto __CONTINUE__
-                end
-                column.WidthRequest = column.WidthRequest + 1.0
-                column.WidthGiven = column.WidthGiven + 1.0
-                width_remaining_for_stretched_columns = width_remaining_for_stretched_columns - 1.0
+            local column = tbl.Columns[tbl.DisplayOrderToIndex[order_n]]
+            if bit.band(column.Flags, ImGuiTableColumnFlags.WidthStretch) == 0 then
+                goto __CONTINUE__
             end
+            column.WidthRequest = column.WidthRequest + 1.0
+            column.WidthGiven = column.WidthGiven + 1.0
+            width_remaining_for_stretched_columns = width_remaining_for_stretched_columns - 1.0
             :: __CONTINUE__ ::
         end
     end
@@ -851,90 +843,88 @@ function ImGui.TableUpdateLayout(tbl)
     ImRect_Copy(host_clip_rect, tbl.InnerClipRect)
     ImBitArrayClearAllBits(tbl.VisibleMaskByIndex, columns_count)
     for order_n = 1, columns_count do
-        do
-            local column_n = tbl.DisplayOrderToIndex[order_n]
-            local column = tbl.Columns[column_n]
-            column.NavLayerCurrent = tbl.FreezeRowsCount > 0 and ImGuiNavLayer.Menu or tbl.NavLayer
-            if offset_x_frozen and order_n == tbl.FreezeColumnsCount + 1 then
-                offset_x = offset_x + (work_rect.Min.x - tbl.OuterRect.Min.x)
-                offset_x_frozen = false
-            end
-            column.Flags = bit.band(column.Flags, bit.bnot(ImGuiTableColumnFlags.StatusMask_))
-            if not IM_BITARRAY_TESTBIT(tbl.EnabledMaskByDisplayOrder, order_n - 1) then
-                column.MinX, column.MaxX, column.WorkMinX = offset_x, offset_x, offset_x
-                column.ClipRect.Min.x, column.ClipRect.Max.x = offset_x, offset_x
-                column.WidthGiven = 0.0
-                column.ClipRect.Min.y = work_rect.Min.y
-                column.ClipRect.Max.y = FLT_MAX
-                column.ClipRect:ClipWithFull(host_clip_rect)
-                column.IsVisibleX, column.IsVisibleY, column.IsRequestOutput = false, false, false
-                column.IsSkipItems = true
-                column.ItemWidth = 1.0
-                goto __CONTINUE__
-            end
-
-            column.MinX = offset_x
-            column.WidthMax = ImGui.TableCalcMaxColumnWidth(tbl, column_n)
-            column.WidthGiven = ImMin(column.WidthGiven, column.WidthMax)
-            column.WidthGiven = ImMax(column.WidthGiven, ImMin(column.WidthRequest, tbl.MinColumnWidth))
-            column.MaxX = offset_x + column.WidthGiven + tbl.CellSpacingX1 + tbl.CellSpacingX2 + tbl.CellPaddingX * 2.0
-            local previous_instance_work_min_x = column.WorkMinX
-            column.WorkMinX = column.MinX + tbl.CellPaddingX + tbl.CellSpacingX1
-            column.WorkMaxX = column.MaxX - tbl.CellPaddingX - tbl.CellSpacingX2
-            column.ItemWidth = math.floor(column.WidthGiven * 0.65)
-            column.ClipRect.Min.x = column.MinX
+        local column_n = tbl.DisplayOrderToIndex[order_n]
+        local column = tbl.Columns[column_n]
+        column.NavLayerCurrent = tbl.FreezeRowsCount > 0 and ImGuiNavLayer.Menu or tbl.NavLayer
+        if offset_x_frozen and order_n == tbl.FreezeColumnsCount + 1 then
+            offset_x = offset_x + (work_rect.Min.x - tbl.OuterRect.Min.x)
+            offset_x_frozen = false
+        end
+        column.Flags = bit.band(column.Flags, bit.bnot(ImGuiTableColumnFlags.StatusMask_))
+        if not IM_BITARRAY_TESTBIT(tbl.EnabledMaskByDisplayOrder, order_n - 1) then
+            column.MinX, column.MaxX, column.WorkMinX = offset_x, offset_x, offset_x
+            column.ClipRect.Min.x, column.ClipRect.Max.x = offset_x, offset_x
+            column.WidthGiven = 0.0
             column.ClipRect.Min.y = work_rect.Min.y
-            column.ClipRect.Max.x = column.MaxX
             column.ClipRect.Max.y = FLT_MAX
             column.ClipRect:ClipWithFull(host_clip_rect)
-            column.IsVisibleX = column.ClipRect.Max.x > column.ClipRect.Min.x
-            column.IsVisibleY = true
-            local is_visible = column.IsVisibleX
-            if is_visible then
-                ImBitArraySetBit(tbl.VisibleMaskByIndex, column_n - 1)
-            end
-            column.IsRequestOutput = is_visible or column.AutoFitQueue ~= 0 or column.CannotSkipItemsQueue ~= 0
-            column.IsSkipItems = not column.IsEnabled or tbl.HostSkipItems
-            if column.IsSkipItems then
-                IM_ASSERT(not is_visible)
-            end
-            if column.IsRequestOutput and not column.IsSkipItems then
-                has_at_least_one_column_requesting_output = true
-            end
-
-            column.Flags = bit.bor(column.Flags, ImGuiTableColumnFlags.IsEnabled)
-            if is_visible then
-                column.Flags = bit.bor(column.Flags, ImGuiTableColumnFlags.IsVisible)
-            end
-            if column.SortOrder ~= -1 then
-                column.Flags = bit.bor(column.Flags, ImGuiTableColumnFlags.IsSorted)
-            end
-            if is_hovering_table and mouse_skewed_x >= column.ClipRect.Min.x and mouse_skewed_x < column.ClipRect.Max.x then
-                column.Flags = bit.bor(column.Flags, ImGuiTableColumnFlags.IsHovered)
-                tbl.HoveredColumnBody = column_n
-            end
-
-            if tbl.InstanceCurrent == 0 then
-                column.ContentMaxXFrozen = column.WorkMinX
-                column.ContentMaxXUnfrozen = column.WorkMinX
-                column.ContentMaxXHeadersUsed = column.WorkMinX
-                column.ContentMaxXHeadersIdeal = column.WorkMinX
-            else
-                local offset_from_previous_instance = column.WorkMinX - previous_instance_work_min_x
-                column.ContentMaxXFrozen = column.ContentMaxXFrozen + offset_from_previous_instance
-                column.ContentMaxXUnfrozen = column.ContentMaxXUnfrozen + offset_from_previous_instance
-                column.ContentMaxXHeadersUsed = column.ContentMaxXHeadersUsed + offset_from_previous_instance
-                column.ContentMaxXHeadersIdeal = column.ContentMaxXHeadersIdeal + offset_from_previous_instance
-            end
-            if tbl.HostSkipItems == false and tbl.InstanceCurrent == 0 then
-                column.AutoFitQueue = bit.rshift(column.AutoFitQueue, 1)
-                column.CannotSkipItemsQueue = bit.rshift(column.CannotSkipItemsQueue, 1)
-            end
-            if order_n <= tbl.FreezeColumnsCount then
-                host_clip_rect.Min.x = ImClamp(column.MaxX + tbl.BorderSize, host_clip_rect.Min.x, host_clip_rect.Max.x)
-            end
-            offset_x = offset_x + (column.WidthGiven + tbl.CellSpacingX1 + tbl.CellSpacingX2 + tbl.CellPaddingX * 2.0)
+            column.IsVisibleX, column.IsVisibleY, column.IsRequestOutput = false, false, false
+            column.IsSkipItems = true
+            column.ItemWidth = 1.0
+            goto __CONTINUE__
         end
+
+        column.MinX = offset_x
+        column.WidthMax = ImGui.TableCalcMaxColumnWidth(tbl, column_n)
+        column.WidthGiven = ImMin(column.WidthGiven, column.WidthMax)
+        column.WidthGiven = ImMax(column.WidthGiven, ImMin(column.WidthRequest, tbl.MinColumnWidth))
+        column.MaxX = offset_x + column.WidthGiven + tbl.CellSpacingX1 + tbl.CellSpacingX2 + tbl.CellPaddingX * 2.0
+        local previous_instance_work_min_x = column.WorkMinX
+        column.WorkMinX = column.MinX + tbl.CellPaddingX + tbl.CellSpacingX1
+        column.WorkMaxX = column.MaxX - tbl.CellPaddingX - tbl.CellSpacingX2
+        column.ItemWidth = math.floor(column.WidthGiven * 0.65)
+        column.ClipRect.Min.x = column.MinX
+        column.ClipRect.Min.y = work_rect.Min.y
+        column.ClipRect.Max.x = column.MaxX
+        column.ClipRect.Max.y = FLT_MAX
+        column.ClipRect:ClipWithFull(host_clip_rect)
+        column.IsVisibleX = column.ClipRect.Max.x > column.ClipRect.Min.x
+        column.IsVisibleY = true
+        local is_visible = column.IsVisibleX
+        if is_visible then
+            ImBitArraySetBit(tbl.VisibleMaskByIndex, column_n - 1)
+        end
+        column.IsRequestOutput = is_visible or column.AutoFitQueue ~= 0 or column.CannotSkipItemsQueue ~= 0
+        column.IsSkipItems = not column.IsEnabled or tbl.HostSkipItems
+        if column.IsSkipItems then
+            IM_ASSERT(not is_visible)
+        end
+        if column.IsRequestOutput and not column.IsSkipItems then
+            has_at_least_one_column_requesting_output = true
+        end
+
+        column.Flags = bit.bor(column.Flags, ImGuiTableColumnFlags.IsEnabled)
+        if is_visible then
+            column.Flags = bit.bor(column.Flags, ImGuiTableColumnFlags.IsVisible)
+        end
+        if column.SortOrder ~= -1 then
+            column.Flags = bit.bor(column.Flags, ImGuiTableColumnFlags.IsSorted)
+        end
+        if is_hovering_table and mouse_skewed_x >= column.ClipRect.Min.x and mouse_skewed_x < column.ClipRect.Max.x then
+            column.Flags = bit.bor(column.Flags, ImGuiTableColumnFlags.IsHovered)
+            tbl.HoveredColumnBody = column_n
+        end
+
+        if tbl.InstanceCurrent == 0 then
+            column.ContentMaxXFrozen = column.WorkMinX
+            column.ContentMaxXUnfrozen = column.WorkMinX
+            column.ContentMaxXHeadersUsed = column.WorkMinX
+            column.ContentMaxXHeadersIdeal = column.WorkMinX
+        else
+            local offset_from_previous_instance = column.WorkMinX - previous_instance_work_min_x
+            column.ContentMaxXFrozen = column.ContentMaxXFrozen + offset_from_previous_instance
+            column.ContentMaxXUnfrozen = column.ContentMaxXUnfrozen + offset_from_previous_instance
+            column.ContentMaxXHeadersUsed = column.ContentMaxXHeadersUsed + offset_from_previous_instance
+            column.ContentMaxXHeadersIdeal = column.ContentMaxXHeadersIdeal + offset_from_previous_instance
+        end
+        if tbl.HostSkipItems == false and tbl.InstanceCurrent == 0 then
+            column.AutoFitQueue = bit.rshift(column.AutoFitQueue, 1)
+            column.CannotSkipItemsQueue = bit.rshift(column.CannotSkipItemsQueue, 1)
+        end
+        if order_n <= tbl.FreezeColumnsCount then
+            host_clip_rect.Min.x = ImClamp(column.MaxX + tbl.BorderSize, host_clip_rect.Min.x, host_clip_rect.Max.x)
+        end
+        offset_x = offset_x + (column.WidthGiven + tbl.CellSpacingX1 + tbl.CellSpacingX2 + tbl.CellPaddingX * 2.0)
         :: __CONTINUE__ ::
     end
     if has_at_least_one_column_requesting_output == false then
@@ -1059,46 +1049,44 @@ function ImGui.TableUpdateBorders(tbl)
         if not IM_BITARRAY_TESTBIT(tbl.EnabledMaskByDisplayOrder, order_n - 1) then
             goto __CONTINUE__
         end
-        do
-            local column_n = tbl.DisplayOrderToIndex[order_n]
-            local column = tbl.Columns[column_n]
-            if bit.band(column.Flags, bit.bor(ImGuiTableColumnFlags.NoResize, ImGuiTableColumnFlags.NoDirectResize_)) ~= 0 then
-                goto __CONTINUE__
-            end
+        local column_n = tbl.DisplayOrderToIndex[order_n]
+        local column = tbl.Columns[column_n]
+        if bit.band(column.Flags, bit.bor(ImGuiTableColumnFlags.NoResize, ImGuiTableColumnFlags.NoDirectResize_)) ~= 0 then
+            goto __CONTINUE__
+        end
 
-            local border_y2_hit = bit.band(tbl.Flags, ImGuiTableFlags.NoBordersInBody) ~= 0 and hit_y2_head or hit_y2_body
-            if bit.band(tbl.Flags, ImGuiTableFlags.NoBordersInBody) ~= 0 and tbl.IsUsingHeaders == false then
-                goto __CONTINUE__
-            end
-            if not column.IsVisibleX and tbl.LastResizedColumn ~= column_n then
-                goto __CONTINUE__
-            end
+        local border_y2_hit = bit.band(tbl.Flags, ImGuiTableFlags.NoBordersInBody) ~= 0 and hit_y2_head or hit_y2_body
+        if bit.band(tbl.Flags, ImGuiTableFlags.NoBordersInBody) ~= 0 and tbl.IsUsingHeaders == false then
+            goto __CONTINUE__
+        end
+        if not column.IsVisibleX and tbl.LastResizedColumn ~= column_n then
+            goto __CONTINUE__
+        end
 
-            local column_id = ImGui.TableGetColumnResizeID(tbl, column_n, tbl.InstanceCurrent)
-            local hit_rect = ImRect(column.MaxX - hit_half_width, hit_y1, column.MaxX + hit_half_width, border_y2_hit)
-            ImGui.ItemAdd(hit_rect, column_id, nil, ImGuiItemFlags.NoNav)
+        local column_id = ImGui.TableGetColumnResizeID(tbl, column_n, tbl.InstanceCurrent)
+        local hit_rect = ImRect(column.MaxX - hit_half_width, hit_y1, column.MaxX + hit_half_width, border_y2_hit)
+        ImGui.ItemAdd(hit_rect, column_id, nil, ImGuiItemFlags.NoNav)
 
-            local pressed, hovered, held = ImGui.ButtonBehavior(hit_rect, column_id, bit.bor(ImGuiButtonFlags.FlattenChildren, ImGuiButtonFlags.PressedOnClick, ImGuiButtonFlags.PressedOnDoubleClick, ImGuiButtonFlags.NoNavFocus))
-            if pressed and ImGui.IsMouseDoubleClicked(0) then
-                ImGui.TableSetColumnWidthAutoSingle(tbl, column_n)
-                ImGui.ClearActiveID()
-                held = false
-            end
-            if held then
-                if tbl.LastResizedColumn == -1 then
-                    if tbl.RightMostEnabledColumn ~= -1 then
-                        tbl.ResizeLockMinContentsX2 = tbl.Columns[tbl.RightMostEnabledColumn].MaxX
-                    else
-                        tbl.ResizeLockMinContentsX2 = -FLT_MAX
-                    end
+        local pressed, hovered, held = ImGui.ButtonBehavior(hit_rect, column_id, bit.bor(ImGuiButtonFlags.FlattenChildren, ImGuiButtonFlags.PressedOnClick, ImGuiButtonFlags.PressedOnDoubleClick, ImGuiButtonFlags.NoNavFocus))
+        if pressed and ImGui.IsMouseDoubleClicked(0) then
+            ImGui.TableSetColumnWidthAutoSingle(tbl, column_n)
+            ImGui.ClearActiveID()
+            held = false
+        end
+        if held then
+            if tbl.LastResizedColumn == -1 then
+                if tbl.RightMostEnabledColumn ~= -1 then
+                    tbl.ResizeLockMinContentsX2 = tbl.Columns[tbl.RightMostEnabledColumn].MaxX
+                else
+                    tbl.ResizeLockMinContentsX2 = -FLT_MAX
                 end
-                tbl.ResizedColumn = column_n
-                tbl.InstanceInteracted = tbl.InstanceCurrent
             end
-            if (hovered and g.HoveredIdTimer > TABLE_RESIZE_SEPARATOR_FEEDBACK_TIMER) or held then
-                tbl.HoveredColumnBorder = column_n
-                ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeEW)
-            end
+            tbl.ResizedColumn = column_n
+            tbl.InstanceInteracted = tbl.InstanceCurrent
+        end
+        if (hovered and g.HoveredIdTimer > TABLE_RESIZE_SEPARATOR_FEEDBACK_TIMER) or held then
+            tbl.HoveredColumnBorder = column_n
+            ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeEW)
         end
         :: __CONTINUE__ ::
     end
@@ -1445,15 +1433,13 @@ function ImGui.TableReconcileColumns(tbl)
             if dst_idx > reconcile_requests.Size then
                 break
             end
-            do
-                local reconcile_data = reconcile_requests.Data[dst_idx]
-                local dst_column = dst_columns[reconcile_data.ColumnNewIdx]
-                IM_ASSERT(src_column.IsNeedReconcileSrc and dst_column.IsNeedReconcileDst)
-                src_column.IsNeedReconcileSrc = false
-                dst_column.IsNeedReconcileDst = false
-                reconcile_data.ColumnOldIdx = src_n
-                ImGuiTableColumn_Copy(reconcile_data.ColumnOldData, src_column)
-            end
+            local reconcile_data = reconcile_requests.Data[dst_idx]
+            local dst_column = dst_columns[reconcile_data.ColumnNewIdx]
+            IM_ASSERT(src_column.IsNeedReconcileSrc and dst_column.IsNeedReconcileDst)
+            src_column.IsNeedReconcileSrc = false
+            dst_column.IsNeedReconcileDst = false
+            reconcile_data.ColumnOldIdx = src_n
+            ImGuiTableColumn_Copy(reconcile_data.ColumnOldData, src_column)
             :: __CONTINUE__ ::
         end
     end
