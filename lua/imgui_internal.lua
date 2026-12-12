@@ -2605,7 +2605,7 @@ function ImGuiContext(shared_font_atlas) -- TODO: tidy up / complete this struct
         TablesTempData = ImVector(ImGuiTableTempData),
         Tables = {},
         TablesLastTimeActive = {},
-        DrawChannelsTempMergeBuffer = ImVector(ImDrawChannel),
+        DrawChannelsTempMergeBuffer = ImVector(),
 
         BoxSelectState = ImGuiBoxSelectState(),
 
@@ -3314,7 +3314,7 @@ function ImGuiTableTempData()
         BorderOuterSizes             = ImRect(),
         AngledHeadersRequests        = ImVector(ImGuiTableHeaderData),
 
-        ReconcileColumnsRequests     = ImVector(ImGuiTableReconcileColumnData),
+        ReconcileColumnsRequests     = ImVector(),
         OldColumnsData               = nil,
 
         UserOuterSize                = ImVec2(0.0, 0.0),

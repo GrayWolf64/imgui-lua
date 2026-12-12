@@ -2904,8 +2904,9 @@ function ImGui.TableAngledHeadersRow()
     local g = GImGui
     local tbl = g.CurrentTable
     local temp_data = tbl.TempData
-    temp_data.AngledHeadersRequests:resize(0)
-    temp_data.AngledHeadersRequests:reserve(tbl.ColumnsEnabledCount)
+    local requests = temp_data.AngledHeadersRequests
+    requests:resize(0)
+    requests:reserve(tbl.ColumnsEnabledCount)
 
     local row_id = g.CurrentWindow:GetID("##AngledHeaders")
     local table_instance = ImGui.TableGetInstanceData(tbl, tbl.InstanceCurrent)
@@ -2925,17 +2926,17 @@ function ImGui.TableAngledHeadersRow()
             if bit.band(column.Flags, ImGuiTableColumnFlags.AngledHeader) == 0 then
                 goto __CONTINUE__
             end
-            local request = ImGuiTableHeaderData()
+            requests:resize(requests.Size + 1)
+            local request = requests:back()
             request.Index = column_n
             request.TextColor = col_text
             request.BgColor0 = col_header_bg
             request.BgColor1 = column_n == highlight_column_n and ImGui.GetColorU32(ImGuiCol.Header) or 0
-            temp_data.AngledHeadersRequests:push_back(request)
         end
         :: __CONTINUE__ ::
     end
 
-    ImGui.TableAngledHeadersRowEx(row_id, g.Style.TableAngledHeadersAngle, 0.0, temp_data.AngledHeadersRequests.Data, temp_data.AngledHeadersRequests.Size)
+    ImGui.TableAngledHeadersRowEx(row_id, g.Style.TableAngledHeadersAngle, 0.0, requests.Data, requests.Size)
 end
 
 --- @param row_id          ImGuiID
