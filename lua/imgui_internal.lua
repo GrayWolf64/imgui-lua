@@ -2819,7 +2819,7 @@ IMGUI_TABLE_MAX_COLUMNS = 512
 --- @field ContentMaxXUnfrozen        float
 --- @field ContentMaxXHeadersUsed     float
 --- @field ContentMaxXHeadersIdeal    float
---- @field NameOffset                 ImS16
+--- @field NameOffset                 ImS16 # 1-based index into `ColumnsNames`, otherwise -1 as sentinel
 --- @field DisplayOrder               ImGuiTableColumnIdx
 --- @field IndexWithinEnabledSet      ImGuiTableColumnIdx
 --- @field PrevEnabledColumn          ImGuiTableColumnIdx
@@ -3094,7 +3094,7 @@ end
 --- @field HostBackupInnerClipRect    ImRect
 --- @field OuterWindow                ImGuiWindow?
 --- @field InnerWindow                ImGuiWindow?
---- @field ColumnsNames               string[] # No point in using `ImGuiTextBuffer` here.
+--- @field ColumnsNames               string[]
 --- @field DrawSplitter               ImDrawListSplitter?
 --- @field InstanceDataFirst          ImGuiTableInstanceData
 --- @field InstanceDataExtra          ImVector<ImGuiTableInstanceData>

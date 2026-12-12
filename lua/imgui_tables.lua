@@ -15,6 +15,10 @@ function ImGui._SetCurrentContext_Tables(ctx)
     GImGui = ctx
 end
 
+----------------------------------------------------------------
+-- [SECTION] Tables: Main code
+----------------------------------------------------------------
+
 --- @param flags        ImGuiTableFlags
 --- @param outer_window ImGuiWindow
 --- @return ImGuiTableFlags
@@ -1483,6 +1487,10 @@ function ImGui.TableSetupScrollFreeze(columns, rows)
     tbl.IsUnfrozenRows = tbl.FreezeRowsCount == 0
 end
 
+----------------------------------------------------------------
+-- [SECTION] Tables: Simple accessors
+----------------------------------------------------------------
+
 --- @return int
 function ImGui.TableGetColumnCount()
     local g = GImGui
@@ -1647,6 +1655,10 @@ function ImGui.TableSetBgColor(target, color, column_n)
         IM_ASSERT(false)
     end
 end
+
+----------------------------------------------------------------
+-- [SECTION] Tables: Row changes
+----------------------------------------------------------------
 
 --- @return int
 function ImGui.TableGetRowIndex()
@@ -1855,6 +1867,10 @@ function ImGui.TableEndRow(tbl)
     tbl.IsInsideRow = false
 end
 
+----------------------------------------------------------------
+-- [SECTION] Tables: Columns changes
+----------------------------------------------------------------
+
 --- @return int
 function ImGui.TableGetColumnIndex()
     local g = GImGui
@@ -1972,6 +1988,10 @@ function ImGui.TableEndCell(tbl)
     column.ItemWidth = window.DC.ItemWidth
     tbl.RowTextBaseline = ImMax(tbl.RowTextBaseline, window.DC.PrevLineTextBaseOffset)
 end
+
+----------------------------------------------------------------
+-- [SECTION] Tables: Columns width management
+----------------------------------------------------------------
 
 --- @param tbl      ImGuiTable
 --- @param column_n int # 1-based
@@ -2130,6 +2150,10 @@ function ImGui.TableUpdateColumnsWeightFromWidth(tbl)
         :: __CONTINUE__ ::
     end
 end
+
+----------------------------------------------------------------
+-- [SECTION] Tables: Drawing
+----------------------------------------------------------------
 
 function ImGui.TablePushBackgroundChannel()
     local g = GImGui
@@ -2345,14 +2369,15 @@ function ImGui.TableMergeDrawChannels(tbl)
     local max_draw_channels = 4 + tbl.ColumnsCount * 2
     local size_for_masks_bitarrays_one = ImBitArrayGetStorageSizeInBytes(max_draw_channels)
     local mask_words = size_for_masks_bitarrays_one / 4
+    local mask_bits = mask_words * 32
     local masks = g._TempBuffer
     for n = 1, mask_words * 5 do
         masks[n] = 0
     end
     for n = 1, 4 do
-        merge_groups[n] = { ClipRect = ImRect(), ChannelsCount = 0, ChannelsMaskOffset = mask_words * 32 * (n - 1) }
+        merge_groups[n] = { ClipRect = ImRect(), ChannelsCount = 0, ChannelsMaskOffset = mask_bits * (n - 1) }
     end
-    local remaining_mask_offset = mask_words * 32 * 4
+    local remaining_mask_offset = mask_bits * 4
 
     -- 1. Scan channels and take note of those which can be merged
     for column_n = 1, tbl.ColumnsCount do
@@ -2484,6 +2509,10 @@ function ImGui.TableMergeDrawChannels(tbl)
         end
     end
 end
+
+----------------------------------------------------------------
+-- [SECTION] Tables: Sorting
+----------------------------------------------------------------
 
 --- @return ImGuiTableSortSpecs?
 function ImGui.TableGetSortSpecs()
@@ -2695,6 +2724,10 @@ function ImGui.TableSortSpecsBuild(tbl)
     tbl.SortSpecs.Specs = sort_specs
     tbl.SortSpecs.SpecsCount = tbl.SortSpecsCount
 end
+
+----------------------------------------------------------------
+-- [SECTION] Tables: Headers
+----------------------------------------------------------------
 
 --- @return float
 function ImGui.TableGetHeaderRowHeight()
@@ -3027,6 +3060,10 @@ function ImGui.TableAngledHeadersRowEx(row_id, angle, max_label_width, data, dat
     tbl.TempData.AngledHeadersExtraWidth = ImMax(0.0, max_x - tbl.Columns[tbl.RightMostEnabledColumn].MaxX)
 end
 
+----------------------------------------------------------------
+-- [SECTION] Tables: Context Menu
+----------------------------------------------------------------
+
 --- @param column_n? int # 1-based, -1 for current column
 function ImGui.TableOpenContextMenu(column_n)
     if column_n == nil then column_n = -1 end
@@ -3197,6 +3234,10 @@ function ImGui.TableDrawDefaultContextMenu(tbl, flags_for_section_to_display)
         ImGui.PopItemFlag()
     end
 end
+
+----------------------------------------------------------------
+-- [SECTION] Tables: Settings (.ini data)
+----------------------------------------------------------------
 
 --- @param settings          ImGuiTableSettings
 --- @param id                ImGuiID
@@ -3491,30 +3532,38 @@ function ImGui.TableFixDisplayOrder(tbl)
     end
 end
 
---- @param tbl_or_temp_data ImGuiTable|ImGuiTableTempData
-function ImGui.TableGcCompactTransientBuffers(tbl_or_temp_data)
-    if tbl_or_temp_data.LastTimeActive == nil then
-        --- @cast tbl_or_temp_data ImGuiTable
+----------------------------------------------------------------
+-- [SECTION] Tables: Garbage Collection
+----------------------------------------------------------------
+
+--- @param t ImGuiTable|ImGuiTableTempData
+function ImGui.TableGcCompactTransientBuffers(t)
+    if t.LastTimeActive == nil then
+        local tbl = t --[[@as ImGuiTable]]
         local g = GImGui
-        IM_ASSERT(not tbl_or_temp_data.MemoryCompacted)
-        tbl_or_temp_data.SortSpecs.Specs = nil
-        tbl_or_temp_data.SortSpecsMulti:clear()
-        tbl_or_temp_data.IsSortSpecsDirty = true
-        for n = #tbl_or_temp_data.ColumnsNames, 1, -1 do
-            tbl_or_temp_data.ColumnsNames[n] = nil
+        IM_ASSERT(not tbl.MemoryCompacted)
+        tbl.SortSpecs.Specs = nil
+        tbl.SortSpecsMulti:clear()
+        tbl.IsSortSpecsDirty = true
+        for n = #tbl.ColumnsNames, 1, -1 do
+            tbl.ColumnsNames[n] = nil
         end
-        tbl_or_temp_data.MemoryCompacted = true
-        for n = 1, tbl_or_temp_data.ColumnsCount do
-            tbl_or_temp_data.Columns[n].NameOffset = -1
+        tbl.MemoryCompacted = true
+        for n = 1, tbl.ColumnsCount do
+            tbl.Columns[n].NameOffset = -1
         end
-        g.TablesLastTimeActive[tbl_or_temp_data.ID] = -1.0
+        g.TablesLastTimeActive[tbl.ID] = -1.0
     else
-        --- @cast tbl_or_temp_data ImGuiTableTempData
-        tbl_or_temp_data.AngledHeadersRequests:clear()
-        tbl_or_temp_data.DrawSplitter:ClearFreeMemory()
-        tbl_or_temp_data.LastTimeActive = -1.0
+        local temp_data = t --[[@as ImGuiTableTempData]]
+        temp_data.AngledHeadersRequests:clear()
+        temp_data.DrawSplitter:ClearFreeMemory()
+        temp_data.LastTimeActive = -1.0
     end
 end
+
+----------------------------------------------------------------
+-- [SECTION] Columns, BeginColumns, EndColumns, etc.
+----------------------------------------------------------------
 
 -- Preemptively overwrite the clipping rectangle without altering the command buffer
 -- The subsequent SetCurrentChannel() updates the draw command once
