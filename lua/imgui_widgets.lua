@@ -3215,7 +3215,7 @@ end
 
 --- @param label      string
 --- @param data_type  ImGuiDataType
---- @param v          table
+--- @param v          number[]
 --- @param components int
 --- @param v_speed?   float
 --- @param v_min?     number
@@ -3280,7 +3280,7 @@ function ImGui.DragFloat(label, v, v_speed, v_min, v_max, format, flags)
 end
 
 --- @param label    string
---- @param v        table
+--- @param v        [float, float]
 --- @param v_speed? float
 --- @param v_min?   float
 --- @param v_max?   float
