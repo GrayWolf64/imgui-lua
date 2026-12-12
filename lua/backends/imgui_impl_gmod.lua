@@ -1176,12 +1176,7 @@ local function UploadPixelDataRowToTexture(tex, start_x, start_y, w)
     while x < x_end do
         local x_off = x - start_x
         local pixel_off = x_off * 4
-        local a = row[row_base + pixel_off + 3]
-
-        if a <= 0 then
-            x = x + 1
-            continue -- The dest texture region should be blank already, so it's safe to skip alpha=0 draws
-        end
+        local a = row[row_base + pixel_off + 3] -- NOTE: it's potentially unsafe to skip alpha=0 draws, as these pixels can affect filtering
 
         local r = row[row_base + pixel_off + 0]
         local g = row[row_base + pixel_off + 1]
@@ -1191,9 +1186,6 @@ local function UploadPixelDataRowToTexture(tex, start_x, start_y, w)
         while x + run_len < x_end do
             local next_off = (x_off + run_len) * 4
             local a_next = row[row_base + next_off + 3]
-            if a_next <= 0 then
-                break
-            end
 
             if     (r ~= row[row_base + next_off + 0])
                 or (g ~= row[row_base + next_off + 1])
