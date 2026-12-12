@@ -2355,6 +2355,11 @@ function ImGui.TableSetupDrawChannels(tbl)
     end
 end
 
+do
+
+local merge_groups = { nil, nil, nil, nil }
+for i = 1, 4 do merge_groups[i] = { ClipRect = ImRect(), ChannelsCount = 0, ChannelsMaskOffset = -1 } end
+
 -- Reorder channels and overwrite clip rectangles; DrawSplitter:Merge() performs the actual merge
 --- @param tbl ImGuiTable
 function ImGui.TableMergeDrawChannels(tbl)
@@ -2365,7 +2370,6 @@ function ImGui.TableMergeDrawChannels(tbl)
     IM_ASSERT(splitter._Current == 0)
 
     local merge_group_mask = 0x00
-    local merge_groups = {}
     local max_draw_channels = 4 + tbl.ColumnsCount * 2
     local size_for_masks_bitarrays_one = ImBitArrayGetStorageSizeInBytes(max_draw_channels)
     local mask_words = size_for_masks_bitarrays_one / 4
@@ -2374,8 +2378,9 @@ function ImGui.TableMergeDrawChannels(tbl)
     for n = 1, mask_words * 5 do
         masks[n] = 0
     end
-    for n = 1, 4 do
-        merge_groups[n] = { ClipRect = ImRect(), ChannelsCount = 0, ChannelsMaskOffset = mask_bits * (n - 1) }
+    for n = 1, #merge_groups do
+        merge_groups[n].ChannelsCount = 0
+        merge_groups[n].ChannelsMaskOffset = mask_bits * (n - 1)
     end
     local remaining_mask_offset = mask_bits * 4
 
@@ -2439,7 +2444,7 @@ function ImGui.TableMergeDrawChannels(tbl)
         local remaining_count = splitter._Count - (has_freeze_v and LEADING_DRAW_CHANNELS + 1 or LEADING_DRAW_CHANNELS)
         local host_rect = ImRect()
         ImRect_Copy(host_rect, tbl.HostClipRect)
-        for merge_group_n = 0, 3 do
+        for merge_group_n = 0, #merge_groups - 1 do
             local merge_channels_count = merge_groups[merge_group_n + 1].ChannelsCount
             if merge_channels_count ~= 0 then
                 local merge_group = merge_groups[merge_group_n + 1]
@@ -2508,6 +2513,8 @@ function ImGui.TableMergeDrawChannels(tbl)
             splitter._Channels.Data[LEADING_DRAW_CHANNELS + n] = dst_tmp[n]
         end
     end
+end
+
 end
 
 ----------------------------------------------------------------
