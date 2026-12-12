@@ -698,6 +698,24 @@ function ImStd.ImTextFindValidUtf8CodepointEnd(text, in_text_start, in_text_end,
     return prev
 end
 
+--- @param in_text      string
+--- @param in_text_end? int # 1-based exclusive end
+--- @return int
+--- @nodiscard
+function ImStd.ImTextCountLines(in_text, in_text_end)
+    if in_text_end == nil then
+        in_text_end = string.find(in_text, "\0", 1, true) or (#in_text + 1)
+    end
+    local count = 0
+    local in_text_pos = 1
+    while in_text_pos < in_text_end do
+        local line_end = string.find(in_text, "\n", in_text_pos, true)
+        in_text_pos = line_end ~= nil and line_end < in_text_end and (line_end + 1) or in_text_end
+        count = count + 1
+    end
+    return count
+end
+
 --- @param a ImVec2
 --- @param b ImVec2
 --- @param p ImVec2
@@ -961,13 +979,6 @@ function ImGui.UpdateCurrentFontSize(restore_font_size_after_scaling)
 
     g.Style.FontSizeBase = g.FontSizeBase
 
-    -- if (window ~= nil and window.SkipItems) then
-    --     local table = g.CurrentTable
-    --     if (table == nil or (table.CurrentColumn ~= -1 and table.Columns[table.CurrentColumn].IsSkipItems == false)) then
-    --         return
-    --     end
-    -- end
-
     local final_size = (restore_font_size_after_scaling > 0.0) and restore_font_size_after_scaling or 0.0
     if final_size == 0.0 then
         final_size = g.FontSizeBase
@@ -985,9 +996,18 @@ function ImGui.UpdateCurrentFontSize(restore_font_size_after_scaling)
         g.Font.CurrentRasterizerDensity = g.CurrentPixelDensity
     end
     g.FontSize = final_size
+    g.DrawListSharedData.FontSize = g.FontSize
+
+    if window ~= nil and window.SkipItems then
+        local tbl = g.CurrentTable
+        local allow_early_out = tbl == nil or (tbl.CurrentColumn ~= -1 and tbl.Columns[tbl.CurrentColumn].IsSkipItems == false)
+        if allow_early_out then
+            return
+        end
+    end
+
     g.FontBaked = (g.Font ~= nil and window ~= nil) and g.Font:GetFontBaked(final_size) or nil
     g.FontBakedScale = (g.FontBaked ~= nil) and (g.FontSize / g.FontBaked.Size) or 0.0
-    g.DrawListSharedData.FontSize = g.FontSize
     g.DrawListSharedData.FontScale = g.FontBakedScale
 end
 
@@ -1182,6 +1202,7 @@ local GLocalizationEntriesEnUS = {
     ImGuiLocEntry(ImGuiLocKey.TableReset,                    "Reset"),
     ImGuiLocEntry(ImGuiLocKey.TableResetOrder,               "Reset order###ResetOrder"),
     ImGuiLocEntry(ImGuiLocKey.TableResetVisibility,          "Reset visibility###ResetVisibility"),
+    ImGuiLocEntry(ImGuiLocKey.TableResetSizing,              "Reset sizing###ResetSizing"),
     ImGuiLocEntry(ImGuiLocKey.WindowingMainMenuBar,          "(Main menu bar)"),
     ImGuiLocEntry(ImGuiLocKey.WindowingPopup,                "(Popup)"),
     ImGuiLocEntry(ImGuiLocKey.WindowingUntitled,             "(Untitled)"),
@@ -1197,6 +1218,11 @@ function ImGui.Initialize()
     IM_ASSERT(not g.Initialized and not g.SettingsLoaded)
 
     ImGui.LocalizeRegisterEntries(GLocalizationEntriesEnUS, #GLocalizationEntriesEnUS)
+
+    local session_datetime = os.date("*t")
+    if session_datetime ~= nil then
+        g.PlatformIO.Platform_SessionDate = session_datetime.year * 10000 + session_datetime.month * 100 + session_datetime.day
+    end
 
     local viewport = ImGuiViewportP()
     viewport.ID = IMGUI_VIEWPORT_DEFAULT_ID
@@ -1789,6 +1815,20 @@ function ImGui.SetCursorScreenPos(pos)
     window.DC.IsSetPos = true
 end
 
+--- @return float
+--- @nodiscard
+function ImGui.GetCursorPosX()
+    local window = ImGui.GetCurrentWindowRead()
+    return window.DC.CursorPos.x - window.Pos.x + window.Scroll.x
+end
+
+--- @param x float
+function ImGui.SetCursorPosX(x)
+    local window = ImGui.GetCurrentWindow()
+    window.DC.CursorPos.x = window.Pos.x - window.Scroll.x + x
+    window.DC.IsSetPos = true
+end
+
 function ImGui.ErrorCheckUsingSetCursorPosToExtendParentBoundaries()
     local g = GImGui
     local window = g.CurrentWindow
@@ -1929,7 +1969,9 @@ end
 --- @param default_w float
 --- @param default_h float
 --- @return ImVec2
+--- @nodiscard
 function ImGui.CalcItemSize(size, default_w, default_h)
+    size = ImVec2(size.x, size.y)
     local avail
     if size.x < 0.0 or size.y < 0.0 then
         avail = ImGui.GetContentRegionAvail()
@@ -1953,6 +1995,13 @@ end
 function ImGui.GetTextLineHeight()
     local g = GImGui
     return g.FontSize
+end
+
+--- @return float
+--- @nodiscard
+function ImGui.GetTextLineHeightWithSpacing()
+    local g = GImGui
+    return g.FontSize + g.Style.ItemSpacing.y
 end
 
 function ImGui.IsItemActive()
@@ -1990,6 +2039,12 @@ end
 function ImGui.IsItemDeactivatedAfterEdit()
     local g = GImGui
     return ImGui.IsItemDeactivated() and g.DeactivatedItemData.HasBeenEditedBefore
+end
+
+--- @return bool
+function ImGui.IsAnyItemHovered()
+    local g = GImGui
+    return g.HoveredId ~= 0 or g.HoveredIdPreviousFrame ~= 0
 end
 
 ---------------------------------------------------------------------------------------
@@ -3579,6 +3634,13 @@ function ImGui.SetShortcutRouting(key_chord, flags, owner_id)
 end
 
 --- @return ImVec2
+--- @nodiscard
+function ImGui.GetMousePos()
+    local g = GImGui
+    return ImVec2(g.IO.MousePos.x, g.IO.MousePos.y)
+end
+
+--- @return ImVec2
 function ImGui.GetMousePosOnOpeningCurrentPopup()
     local g = GImGui
     local mouse_pos
@@ -3667,6 +3729,17 @@ function ImGui.IsMouseReleased(button, owner_id)
     local g = GImGui
     IM_ASSERT(button >= 0 and button < 3) -- IM_COUNTOF(g.IO.MouseDown)
     return g.IO.MouseReleased[button] and ImGui.TestKeyOwner(ImGui.MouseButtonToKey(button), owner_id)
+end
+
+--- @param button    ImGuiMouseButton
+--- @param owner_id? ImGuiID
+--- @return bool
+function ImGui.IsMouseDoubleClicked(button, owner_id)
+    if owner_id == nil then owner_id = ImGuiKeyOwner_Any end
+
+    local g = GImGui
+    IM_ASSERT(button >= 0 and button < 3) -- IM_COUNTOF(g.IO.MouseDown)
+    return g.IO.MouseClickedCount[button] == 2 and ImGui.TestKeyOwner(ImGui.MouseButtonToKey(button), owner_id)
 end
 
 do
@@ -5050,6 +5123,11 @@ local function SetCurrentWindow(window)
     local g = GImGui
     --- @diagnostic disable-next-line
     g.CurrentWindow = window
+    if window ~= nil and window.DC.CurrentTableIdx ~= nil then
+        g.CurrentTable = ImPool.GetByKey(g.Tables, window.DC.CurrentTableIdx)
+    else
+        g.CurrentTable = nil
+    end
 
     if window then
         if bit.band(g.IO.BackendFlags, ImGuiBackendFlags.RendererHasTextures) ~= 0 then
@@ -5243,6 +5321,20 @@ function ImGui.SetNextWindowSizeConstraints(size_min, size_max, custom_callback,
     g.NextWindowData.SizeConstraintRect = ImRect(size_min, size_max)
     g.NextWindowData.SizeCallback = custom_callback
     g.NextWindowData.SizeCallbackUserData = custom_callback_user_data
+end
+
+--- @param size ImVec2
+function ImGui.SetNextWindowContentSize(size)
+    local g = GImGui
+    g.NextWindowData.HasFlags = bit.bor(g.NextWindowData.HasFlags, ImGuiNextWindowDataFlags.HasContentSize)
+    ImVec2_Copy(g.NextWindowData.ContentSizeVal, ImTrunc(size))
+end
+
+--- @param scroll ImVec2
+function ImGui.SetNextWindowScroll(scroll)
+    local g = GImGui
+    g.NextWindowData.HasFlags = bit.bor(g.NextWindowData.HasFlags, ImGuiNextWindowDataFlags.HasScroll)
+    ImVec2_Copy(g.NextWindowData.ScrollVal, scroll)
 end
 
 --- @param alpha float
@@ -5888,6 +5980,7 @@ function ImGui.Begin(name, open, flags)
         window.IDStack:resize(1)
 
         window.DrawList:_ResetForNewFrame()
+        window.DC.CurrentTableIdx = nil
 
         if window.MemoryCompacted then
             ImGui.GcAwakeTransientWindowBuffers(window)
@@ -7416,6 +7509,7 @@ function ImGui.NewFrame()
     g.Time = g.Time + g.IO.DeltaTime
 
     g.FrameCount = g.FrameCount + 1
+    ImGuiPackedDate_Copy(g.SessionDate, ImGuiPackedDate(g.PlatformIO.Platform_SessionDate))
     g.TooltipOverrideCount = 0
     g.WindowsActiveCount = 0
     g.MenusIdSubmittedThisFrame:resize(0)
@@ -7586,6 +7680,17 @@ function ImGui.NewFrame()
 
     ImGui.UpdateMouseWheel()
 
+    for table_id, last_time_active in pairs(g.TablesLastTimeActive) do
+        if last_time_active >= 0.0 and last_time_active < memory_compact_start_time then
+            ImGui.TableGcCompactTransientBuffers(ImPool.GetByKey(g.Tables, table_id))
+        end
+    end
+    for _, table_temp_data in g.TablesTempData:iter() do
+        table_temp_data.ReconcileColumnsRequests:clear()
+        if table_temp_data.LastTimeActive >= 0.0 and table_temp_data.LastTimeActive < memory_compact_start_time then
+            ImGui.TableGcCompactTransientBuffers(table_temp_data)
+        end
+    end
     if g.GcCompactAll then
         ImGui.GcCompactTransientMiscBuffers()
     end
@@ -8008,17 +8113,17 @@ local function ImGuiListClipper_SeekCursorAndSetupPrevLine(clipper, pos_y, line_
         columns.LineMinY = window.DC.CursorPos.y
     end
 
-    local table = g.CurrentTable
-    if table ~= nil then
-        if table.IsInsideRow then
-            ImGui.TableEndRow(table)
+    local tbl = g.CurrentTable
+    if tbl ~= nil then
+        if tbl.IsInsideRow then
+            ImGui.TableEndRow(tbl)
         end
         local row_increase = ImTrunc(off_y / line_height + 0.5)
         if row_increase > 0 and bit.band(clipper.Flags, ImGuiListClipperFlags.NoSetTableRowCounters) == 0 then
-            table.CurrentRow = table.CurrentRow + row_increase
-            table.RowBgColorCounter = table.RowBgColorCounter + row_increase
+            tbl.CurrentRow = tbl.CurrentRow + row_increase
+            tbl.RowBgColorCounter = tbl.RowBgColorCounter + row_increase
         end
-        table.RowPosY2 = window.DC.CursorPos.y
+        tbl.RowPosY2 = window.DC.CursorPos.y
     end
 end
 
@@ -8033,9 +8138,9 @@ function IMGUI_LIST_CLIPPER:Begin(items_count, items_height)
     local window = g.CurrentWindow
     IMGUI_DEBUG_LOG_CLIPPER("Clipper: Begin(%d,%.2f) in '%s'\n", items_count, items_height, window.Name)
 
-    local table = g.CurrentTable
-    if table ~= nil and table.IsInsideRow then
-        ImGui.TableEndRow(table)
+    local tbl = g.CurrentTable
+    if tbl ~= nil and tbl.IsInsideRow then
+        ImGui.TableEndRow(tbl)
     end
 
     self.StartPosY = window.DC.CursorPos.y
@@ -8110,16 +8215,16 @@ local function ImGuiListClipper_StepInternal(clipper)
     local data = clipper.TempData
     IM_ASSERT(data ~= nil, "Called ImGuiListClipper.Step() too many times, or before ImGuiListClipper.Begin()?")
 
-    local table = g.CurrentTable
-    if table ~= nil and table.IsInsideRow then
-        ImGui.TableEndRow(table)
+    local tbl = g.CurrentTable
+    if tbl ~= nil and tbl.IsInsideRow then
+        ImGui.TableEndRow(tbl)
     end
 
     if clipper.ItemsCount == 0 or GetSkipItemForListClipping() then
         return false
     end
 
-    if data.StepNo == 0 and table ~= nil and not table.IsUnfrozenRows then
+    if data.StepNo == 0 and tbl ~= nil and not tbl.IsUnfrozenRows then
         clipper.DisplayStart = data.ItemsFrozen + 1
         clipper.DisplayEnd = ImMin(data.ItemsFrozen + 2, clipper.ItemsCount + 1)
         if clipper.DisplayStart < clipper.DisplayEnd then
@@ -8157,8 +8262,8 @@ local function ImGuiListClipper_StepInternal(clipper)
             IM_ASSERT_USER_ERROR(clipper.ItemsHeight > 0.0, "ImGuiListClipper: Failed to calculate item height! First item hasn't been submitted by user code, or has not moved the cursor vertically!")
             return false
         end
-        if table ~= nil then
-            IM_ASSERT(table.RowPosY1 == clipper.StartPosY and table.RowPosY2 == window.DC.CursorPos.y)
+        if tbl ~= nil then
+            IM_ASSERT(tbl.RowPosY1 == clipper.StartPosY and tbl.RowPosY2 == window.DC.CursorPos.y)
         end
         calc_clipping = true
     end
@@ -8414,7 +8519,11 @@ function ImGui.PushStyleVar(idx, val)
     end
     local var = g.Style[var_info.Key]
     g.StyleVarStack:push_back(ImGuiStyleMod(idx, var))
-    g.Style[var_info.Key] = val
+    if var_info.Count == 1 then
+        g.Style[var_info.Key] = val
+    else
+        ImVec2_Copy(var, val)
+    end
 end
 
 --- @param idx   ImGuiStyleVar
@@ -8715,6 +8824,27 @@ function ImGui.ScrollToRectEx(window, item_rect, flags)
     end
 
     return delta_scroll
+end
+
+--- @return float
+--- @nodiscard
+function ImGui.GetScrollX()
+    local window = GImGui.CurrentWindow
+    return window.Scroll.x
+end
+
+--- @return float
+--- @nodiscard
+function ImGui.GetScrollY()
+    local window = GImGui.CurrentWindow
+    return window.Scroll.y
+end
+
+--- @return float
+--- @nodiscard
+function ImGui.GetScrollMaxX()
+    local window = GImGui.CurrentWindow
+    return window.ScrollMax.x
 end
 
 --- @return float

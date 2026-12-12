@@ -18,6 +18,7 @@ local t_sort = table.sort
 IMGUI_PAYLOAD_TYPE_WINDOW = "_IMWINDOW"
 
 --- @alias ImGuiTableColumnIdx ImS16
+--- @alias ImGuiTableDrawChannelIdx ImU16
 
 -- TODO: Implement actual ImString type
 --- @alias ImString char[]|string
@@ -774,6 +775,15 @@ function IM_RECT:ClipWithFull(r)
     ImVec2_Copy(self[1], ImClamp(self[1], r[1], r[2])); ImVec2_Copy(self[2], ImClamp(self[2], r[1], r[2]))
 end
 
+--- @param inset_min ImVec2
+--- @param inset_max ImVec2
+function IM_RECT:ShrinkClamp(inset_min, inset_max)
+    self.Min.x = ImMin(self.Min.x + inset_min.x, self.Max.x)
+    self.Min.y = ImMin(self.Min.y + inset_min.y, self.Max.y)
+    self.Max.x = ImMax(self.Max.x - inset_max.x, self.Min.x)
+    self.Max.y = ImMax(self.Max.y - inset_max.y, self.Min.y)
+end
+
 --- @param p ImRect|ImVec2
 function IM_RECT:Add(p)
     if p.Min then
@@ -852,6 +862,36 @@ function IM_BITARRAY_CLEARBIT(_ARRAY, _N)
     _ARRAY[idx] = bitAnd(_ARRAY[idx], bitNot(bitLShift(1, bitAnd(_N, 31))))
 end
 
+--- @param bitcount int
+--- @return size_t
+function ImBitArrayGetStorageSizeInBytes(bitcount)
+    return bitLShift(bitRShift(bitcount + 31, 5), 2)
+end
+
+--- @param arr      ImU32[]
+--- @param bitcount int
+function ImBitArrayClearAllBits(arr, bitcount)
+    for i = 1, bitRShift(bitcount + 31, 5) do
+        arr[i] = 0
+    end
+end
+
+--- @param arr ImU32[]
+--- @param n   int # 0-based
+--- @return bool
+function ImBitArrayTestBit(arr, n)
+    local mask = bitLShift(1, bitAnd(n, 31))
+    return bitAnd(arr[bitRShift(n, 5) + 1], mask) ~= 0
+end
+
+--- @param arr ImU32[]
+--- @param n   int # 0-based
+function ImBitArrayClearBit(arr, n)
+    local mask = bitLShift(1, bitAnd(n, 31))
+    local idx = bitRShift(n, 5) + 1
+    arr[idx] = bitAnd(arr[idx], bitNot(mask))
+end
+
 --- @param arr ImU32[]
 --- @param n   int # 0-based
 function ImBitArraySetBit(arr, n)
@@ -859,6 +899,29 @@ function ImBitArraySetBit(arr, n)
     local idx = bitRShift(n, 5) + 1
     arr[idx] = bitOr(arr[idx], mask)
 end
+
+-- Works on range [n..n2)
+--- @param arr ImU32[]
+--- @param n   int # 0-based
+--- @param n2  int # exclusive
+function ImBitArraySetBitRange(arr, n, n2)
+    n2 = n2 - 1
+    while n <= n2 do
+        local a_mod = bitAnd(n, 31)
+        local b_mod = (n2 > bitOr(n, 31) and 31 or bitAnd(n2, 31)) + 1
+        -- LUA: handle the 32-bit endpoint explicitly because LuaJIT shifts wrap modulo 32
+        local mask_hi = -1
+        if b_mod < 32 then
+            mask_hi = bitLShift(1, b_mod) - 1
+        end
+        local mask = bitAnd(mask_hi, bitNot(bitLShift(1, a_mod) - 1))
+        local idx = bitRShift(n, 5) + 1
+        arr[idx] = bitOr(arr[idx], mask)
+        n = bitAnd(n + 32, bitNot(31))
+    end
+end
+
+--- @alias ImBitArrayPtr ImU32[]
 
 --- @alias ImBitArrayForNamedKeys ImBitArray
 
@@ -894,6 +957,23 @@ function IM_BITARRAY:SetBit(n)
     ImBitArraySetBit(self.Data, n)
 end
 
+--- @param n int # 0-based
+function IM_BITARRAY:ClearBit(n)
+    n = n + self._Offset
+    IM_ASSERT(n >= 0 and n < self._BitCount)
+    ImBitArrayClearBit(self.Data, n)
+end
+
+-- Works on range [n..n2)
+--- @param n  int # 0-based
+--- @param n2 int # exclusive
+function IM_BITARRAY:SetBitRange(n, n2)
+    n = n + self._Offset
+    n2 = n2 + self._Offset
+    IM_ASSERT(n >= 0 and n < self._BitCount and n2 > n and n2 <= self._BitCount)
+    ImBitArraySetBitRange(self.Data, n, n2)
+end
+
 --- @param BITCOUNT int
 --- @param OFFSET?  int
 --- @return ImBitArray
@@ -902,6 +982,48 @@ function ImBitArray(BITCOUNT, OFFSET)
     local this = setmetatable({ Data = {}, _BitCount = BITCOUNT, _Offset = OFFSET }, IM_BITARRAY)
     this:ClearAllBits()
     return this
+end
+
+--- @class (exact) ImBitVector
+--- @field Storage ImVector<ImU32>
+local IM_BITVECTOR = {}
+IM_BITVECTOR.__index = IM_BITVECTOR
+
+--- @param sz int
+function IM_BITVECTOR:Create(sz)
+    self.Storage:resize(bitRShift(sz + 31, 5))
+    for i = 1, self.Storage.Size do
+        self.Storage.Data[i] = 0
+    end
+end
+
+function IM_BITVECTOR:Clear()
+    self.Storage:clear()
+end
+
+--- @param n int # 0-based
+--- @return bool
+function IM_BITVECTOR:TestBit(n)
+    IM_ASSERT(n < bitLShift(self.Storage.Size, 5))
+    return IM_BITARRAY_TESTBIT(self.Storage.Data, n)
+end
+
+--- @param n int # 0-based
+function IM_BITVECTOR:SetBit(n)
+    IM_ASSERT(n < bitLShift(self.Storage.Size, 5))
+    ImBitArraySetBit(self.Storage.Data, n)
+end
+
+--- @param n int # 0-based
+function IM_BITVECTOR:ClearBit(n)
+    IM_ASSERT(n < bitLShift(self.Storage.Size, 5))
+    ImBitArrayClearBit(self.Storage.Data, n)
+end
+
+--- @return ImBitVector
+--- @nodiscard
+function ImBitVector()
+    return setmetatable({ Storage = ImVector() }, IM_BITVECTOR)
 end
 
 function IM_DRAW_LIST:PathClear() self._Path:clear() end
@@ -1700,6 +1822,55 @@ local function ImGuiTextIndex()
     return setmetatable({ Offsets = ImVector(), EndOffset = 0 }, IMGUI_TEXT_INDEX)
 end
 
+--- @class (exact) ImGuiPackedDate
+--- @field Year  ImU16
+--- @field Month ImU16
+--- @field Day   ImU16
+local IMGUI_PACKED_DATE = {}
+IMGUI_PACKED_DATE.__index = IMGUI_PACKED_DATE
+
+--- @param yyyymmdd? int
+--- @return ImGuiPackedDate
+--- @nodiscard
+function ImGuiPackedDate(yyyymmdd)
+    local this = setmetatable({ Year = 0, Month = 0, Day = 0 }, IMGUI_PACKED_DATE)
+    if yyyymmdd ~= nil then
+        local year = ImTrunc(yyyymmdd / 10000)
+        local month = ImTrunc(yyyymmdd / 100)
+        this.Year = bitAnd(year - 2000, 0x7F)
+        this.Month = bitAnd(month - year * 100, 0xF)
+        this.Day = bitAnd(yyyymmdd - month * 100, 0x1F)
+    end
+    return this
+end
+
+--- @return bool
+function IMGUI_PACKED_DATE:IsValid()
+    return self.Year ~= 0 and self.Month ~= 0 and self.Day ~= 0
+end
+
+--- @return int
+function IMGUI_PACKED_DATE:Unpack()
+    return self:IsValid() and ((self.Year + 2000) * 10000 + self.Month * 100 + self.Day) or 0
+end
+
+--- @param m int
+function IMGUI_PACKED_DATE:SubtractMonths(m)
+    while m > 0 do
+        self.Year = bitAnd(self.Year - (self.Month == 1 and 1 or 0), 0x7F)
+        self.Month = self.Month == 1 and 12 or bitAnd(self.Month - 1, 0xF)
+        m = m - 1
+    end
+end
+
+--- @param dest ImGuiPackedDate
+--- @param src  ImGuiPackedDate
+function ImGuiPackedDate_Copy(dest, src)
+    dest.Year = src.Year
+    dest.Month = src.Month
+    dest.Day = src.Day
+end
+
 --- @class ImGuiDebugAllocEntry
 --- @field FrameCount int
 --- @field AllocCount int
@@ -2100,8 +2271,15 @@ end
 --- @field CurrentTabBar                      ImGuiTabBar?
 --- @field CurrentTabBarStack                 ImVector<ImGuiPtrOrIndex>
 --- @field ShrinkWidthBuffer                  ImVector<ImGuiShrinkWidthItem>
+--- @field SessionDate                        ImGuiPackedDate
 --- @field SettingsDirtyTimer                 float
+--- @field SettingsTables                     ImVector<ImGuiTableSettings>
 --- @field CurrentTable                       ImGuiTable?
+--- @field TablesTempDataStacked              int
+--- @field TablesTempData                     ImVector<ImGuiTableTempData>
+--- @field Tables                             ImPool<ImGuiTable>
+--- @field TablesLastTimeActive               table<ImGuiID, float>
+--- @field DrawChannelsTempMergeBuffer        ImVector<ImDrawChannel>
 --- @field BoxSelectState                     ImGuiBoxSelectState
 --- @field DragDropPayload                    ImGuiPayload
 --- @field LogEnabled                         bool
@@ -2137,6 +2315,7 @@ end
 --- @field DebugMetricsConfig                 ImGuiMetricsConfig
 --- @field DebugAllocInfo                     ImGuiDebugAllocInfo
 --- @field TempBuffer                         ImVector<char>
+--- @field _TempBuffer                        table
 
 --- @param shared_font_atlas? ImFontAtlas
 --- @return ImGuiContext
@@ -2399,8 +2578,10 @@ function ImGuiContext(shared_font_atlas) -- TODO: tidy up / complete this struct
         UserTextures = ImVector(),
 
         -- Settings
+        SessionDate = ImGuiPackedDate(),
         SettingsDirtyTimer = 0.0,
         SettingsWindows = ImVector(),
+        SettingsTables = ImVector(ImGuiTableSettings),
 
         -- Drag and Drop
         DragDropActive = false,
@@ -2420,6 +2601,11 @@ function ImGuiContext(shared_font_atlas) -- TODO: tidy up / complete this struct
         ShrinkWidthBuffer = ImVector(ImGuiShrinkWidthItem),
 
         CurrentTable = nil,
+        TablesTempDataStacked = 0,
+        TablesTempData = ImVector(ImGuiTableTempData),
+        Tables = {},
+        TablesLastTimeActive = {},
+        DrawChannelsTempMergeBuffer = ImVector(),
 
         BoxSelectState = ImGuiBoxSelectState(),
 
@@ -2452,6 +2638,7 @@ function ImGuiContext(shared_font_atlas) -- TODO: tidy up / complete this struct
         WantCaptureKeyboardNextFrame = -1,
         WantTextInputNextFrame = -1,
         TempBuffer = ImVector(),
+        _TempBuffer = {},
     }
 
     for i = 0, 59 do this.FramerateSecPerFrame[i] = 0 end
@@ -2609,7 +2796,617 @@ function ImGuiTabBar()
     }
 end
 
---- @class ImGuiTable
+IM_COL32_DISABLE = IM_COL32(0, 0, 0, 1)
+IMGUI_TABLE_MAX_COLUMNS = 512
+
+--- @class (exact) ImGuiTableColumn
+--- @field Flags                      ImGuiTableColumnFlags
+--- @field WidthGiven                 float
+--- @field MinX                       float
+--- @field MaxX                       float
+--- @field WidthRequest               float
+--- @field WidthAuto                  float
+--- @field WidthMax                   float
+--- @field StretchWeight              float
+--- @field InitStretchWeightOrWidth   float
+--- @field ClipRect                   ImRect
+--- @field ID                         ImGuiID
+--- @field UserData                   ImGuiID
+--- @field WorkMinX                   float
+--- @field WorkMaxX                   float
+--- @field ItemWidth                  float
+--- @field ContentMaxXFrozen          float
+--- @field ContentMaxXUnfrozen        float
+--- @field ContentMaxXHeadersUsed     float
+--- @field ContentMaxXHeadersIdeal    float
+--- @field NameOffset                 ImS16 # 1-based index into `ColumnsNames`, otherwise -1 as sentinel
+--- @field DisplayOrder               ImGuiTableColumnIdx
+--- @field IndexWithinEnabledSet      ImGuiTableColumnIdx
+--- @field PrevEnabledColumn          ImGuiTableColumnIdx
+--- @field NextEnabledColumn          ImGuiTableColumnIdx
+--- @field SortOrder                  ImGuiTableColumnIdx
+--- @field DrawChannelCurrent         ImGuiTableDrawChannelIdx
+--- @field DrawChannelFrozen          ImGuiTableDrawChannelIdx
+--- @field DrawChannelUnfrozen        ImGuiTableDrawChannelIdx
+--- @field IsEnabled                  bool
+--- @field IsUserEnabled              bool
+--- @field IsUserEnabledNextFrame     bool
+--- @field IsVisibleX                 bool
+--- @field IsVisibleY                 bool
+--- @field IsRequestOutput            bool
+--- @field IsSkipItems                bool
+--- @field IsPreserveWidthAuto        bool
+--- @field IsJustCreated              bool
+--- @field IsLoadedSettings           bool
+--- @field IsNeedReconcileSrc         bool
+--- @field IsNeedReconcileDst         bool
+--- @field NavLayerCurrent            ImS8
+--- @field AutoFitQueue               ImU8
+--- @field CannotSkipItemsQueue       ImU8
+--- @field SortDirection              ImU8
+--- @field SortDirectionsAvailCount   ImU8
+--- @field SortDirectionsAvailMask    ImU8
+--- @field SortDirectionsAvailList    ImU8
+
+--- @param zero_init? bool
+--- @return ImGuiTableColumn
+--- @nodiscard
+function ImGuiTableColumn(zero_init)
+    return {
+        Flags                    = 0,
+        WidthGiven               = 0.0,
+        MinX                     = 0.0,
+        MaxX                     = 0.0,
+        WidthRequest             = zero_init and 0.0 or -1.0,
+        WidthAuto                = 0.0,
+        WidthMax                 = 0.0,
+        StretchWeight            = zero_init and 0.0 or -1.0,
+        InitStretchWeightOrWidth = 0.0,
+        ClipRect                 = ImRect(),
+        ID                       = 0,
+        UserData                 = 0,
+        WorkMinX                 = 0.0,
+        WorkMaxX                 = 0.0,
+        ItemWidth                = 0.0,
+        ContentMaxXFrozen        = 0.0,
+        ContentMaxXUnfrozen      = 0.0,
+        ContentMaxXHeadersUsed   = 0.0,
+        ContentMaxXHeadersIdeal  = 0.0,
+        NameOffset               = zero_init and 0 or -1,
+        DisplayOrder             = zero_init and 0 or -1,
+        IndexWithinEnabledSet    = zero_init and 0 or -1,
+        PrevEnabledColumn        = zero_init and 0 or -1,
+        NextEnabledColumn        = zero_init and 0 or -1,
+        SortOrder                = zero_init and 0 or -1,
+        DrawChannelCurrent       = zero_init and 0 or 255,
+        DrawChannelFrozen        = zero_init and 0 or 255,
+        DrawChannelUnfrozen      = zero_init and 0 or 255,
+        IsEnabled                = false,
+        IsUserEnabled            = false,
+        IsUserEnabledNextFrame   = false,
+        IsVisibleX               = false,
+        IsVisibleY               = false,
+        IsRequestOutput          = false,
+        IsSkipItems              = false,
+        IsPreserveWidthAuto      = false,
+        IsJustCreated            = not zero_init,
+        IsLoadedSettings         = false,
+        IsNeedReconcileSrc       = false,
+        IsNeedReconcileDst       = false,
+        NavLayerCurrent          = 0,
+        AutoFitQueue             = 0,
+        CannotSkipItemsQueue     = 0,
+        SortDirection            = ImGuiSortDirection.None,
+        SortDirectionsAvailCount = 0,
+        SortDirectionsAvailMask  = 0,
+        SortDirectionsAvailList  = 0,
+    }
+end
+
+--- @param dest ImGuiTableColumn
+--- @param src  ImGuiTableColumn
+function ImGuiTableColumn_Copy(dest, src)
+    dest.Flags                    = src.Flags
+    dest.WidthGiven               = src.WidthGiven
+    dest.MinX                     = src.MinX
+    dest.MaxX                     = src.MaxX
+    dest.WidthRequest             = src.WidthRequest
+    dest.WidthAuto                = src.WidthAuto
+    dest.WidthMax                 = src.WidthMax
+    dest.StretchWeight            = src.StretchWeight
+    dest.InitStretchWeightOrWidth = src.InitStretchWeightOrWidth
+    ImRect_Copy(dest.ClipRect, src.ClipRect)
+    dest.ID                       = src.ID
+    dest.UserData                 = src.UserData
+    dest.WorkMinX                 = src.WorkMinX
+    dest.WorkMaxX                 = src.WorkMaxX
+    dest.ItemWidth                = src.ItemWidth
+    dest.ContentMaxXFrozen        = src.ContentMaxXFrozen
+    dest.ContentMaxXUnfrozen      = src.ContentMaxXUnfrozen
+    dest.ContentMaxXHeadersUsed   = src.ContentMaxXHeadersUsed
+    dest.ContentMaxXHeadersIdeal  = src.ContentMaxXHeadersIdeal
+    dest.NameOffset               = src.NameOffset
+    dest.DisplayOrder             = src.DisplayOrder
+    dest.IndexWithinEnabledSet    = src.IndexWithinEnabledSet
+    dest.PrevEnabledColumn        = src.PrevEnabledColumn
+    dest.NextEnabledColumn        = src.NextEnabledColumn
+    dest.SortOrder                = src.SortOrder
+    dest.DrawChannelCurrent       = src.DrawChannelCurrent
+    dest.DrawChannelFrozen        = src.DrawChannelFrozen
+    dest.DrawChannelUnfrozen      = src.DrawChannelUnfrozen
+    dest.IsEnabled                = src.IsEnabled
+    dest.IsUserEnabled            = src.IsUserEnabled
+    dest.IsUserEnabledNextFrame   = src.IsUserEnabledNextFrame
+    dest.IsVisibleX               = src.IsVisibleX
+    dest.IsVisibleY               = src.IsVisibleY
+    dest.IsRequestOutput          = src.IsRequestOutput
+    dest.IsSkipItems              = src.IsSkipItems
+    dest.IsPreserveWidthAuto      = src.IsPreserveWidthAuto
+    dest.IsJustCreated            = src.IsJustCreated
+    dest.IsLoadedSettings         = src.IsLoadedSettings
+    dest.IsNeedReconcileSrc       = src.IsNeedReconcileSrc
+    dest.IsNeedReconcileDst       = src.IsNeedReconcileDst
+    dest.NavLayerCurrent          = src.NavLayerCurrent
+    dest.AutoFitQueue             = src.AutoFitQueue
+    dest.CannotSkipItemsQueue     = src.CannotSkipItemsQueue
+    dest.SortDirection            = src.SortDirection
+    dest.SortDirectionsAvailCount = src.SortDirectionsAvailCount
+    dest.SortDirectionsAvailMask  = src.SortDirectionsAvailMask
+    dest.SortDirectionsAvailList  = src.SortDirectionsAvailList
+end
+
+--- @class (exact) ImGuiTableReconcileColumnData
+--- @field ID                ImGuiID
+--- @field NameOffset        ImS16
+--- @field Flags             ImGuiTableColumnFlags
+--- @field InitWidthOrWeight float
+--- @field UserData          ImGuiID
+--- @field ColumnNewIdx      ImGuiTableColumnIdx
+--- @field ColumnOldIdx      ImGuiTableColumnIdx
+--- @field ColumnOldData     ImGuiTableColumn
+
+--- @return ImGuiTableReconcileColumnData
+--- @nodiscard
+function ImGuiTableReconcileColumnData()
+    return {
+        -- Setup data
+        ID                = 0,
+        NameOffset        = 0,
+        Flags             = 0,
+        InitWidthOrWeight = 0.0,
+        UserData          = 0,
+
+        -- Reconcile data
+        ColumnNewIdx      = 0,
+        ColumnOldIdx      = 0,
+        ColumnOldData     = ImGuiTableColumn(),
+    }
+end
+
+--- @class (exact) ImGuiTableCellData
+--- @field BgColor ImU32
+--- @field Column  ImGuiTableColumnIdx
+
+--- @return ImGuiTableCellData
+--- @nodiscard
+function ImGuiTableCellData()
+    return {
+        BgColor = 0,
+        Column  = 0,
+    }
+end
+
+--- @class (exact) ImGuiTableHeaderData
+--- @field Index     ImGuiTableColumnIdx
+--- @field TextColor ImU32
+--- @field BgColor0  ImU32
+--- @field BgColor1  ImU32
+
+--- @return ImGuiTableHeaderData
+--- @nodiscard
+function ImGuiTableHeaderData()
+    return {
+        Index     = 0,
+        TextColor = 0,
+        BgColor0  = 0,
+        BgColor1  = 0,
+    }
+end
+
+--- @class (exact) ImGuiTableInstanceData
+--- @field TableInstanceID         ImGuiID
+--- @field LastOuterHeight         float
+--- @field LastTopHeadersRowHeight float
+--- @field LastFrozenHeight        float
+--- @field HoveredRowLast          int
+--- @field HoveredRowNext          int
+
+--- @param zero_init? bool
+--- @return ImGuiTableInstanceData
+--- @nodiscard
+function ImGuiTableInstanceData(zero_init)
+    return {
+        TableInstanceID         = 0,
+        LastOuterHeight         = 0.0,
+        LastTopHeadersRowHeight = 0.0,
+        LastFrozenHeight        = 0.0,
+        HoveredRowLast          = zero_init and 0 or -1,
+        HoveredRowNext          = zero_init and 0 or -1,
+    }
+end
+
+--- @class (exact) ImGuiTable
+--- @field ID                         ImGuiID
+--- @field Flags                      ImGuiTableFlags
+--- @field TempData                   ImGuiTableTempData?
+--- @field Columns                    ImGuiTableColumn[]
+--- @field DisplayOrderToIndex        ImGuiTableColumnIdx[]
+--- @field RowCellData                ImGuiTableCellData[]
+--- @field EnabledMaskByDisplayOrder  ImBitArrayPtr?
+--- @field EnabledMaskByIndex         ImBitArrayPtr?
+--- @field VisibleMaskByIndex         ImBitArrayPtr?
+--- @field SettingsLoadedFlags        ImGuiTableFlags
+--- @field SettingsOffset             int
+--- @field LastFrameActive            int
+--- @field ColumnsCount               int
+--- @field CurrentRow                 int
+--- @field CurrentColumn              int
+--- @field InstanceCurrent            ImS16
+--- @field InstanceInteracted         ImS16
+--- @field RowPosY1                   float
+--- @field RowPosY2                   float
+--- @field RowMinHeight               float
+--- @field RowCellPaddingY            float
+--- @field RowTextBaseline            float
+--- @field RowIndentOffsetX           float
+--- @field RowFlags                   ImGuiTableRowFlags
+--- @field LastRowFlags               ImGuiTableRowFlags
+--- @field RowBgColorCounter          int
+--- @field RowBgColor                 ImU32[]
+--- @field BorderColorStrong          ImU32
+--- @field BorderColorLight           ImU32
+--- @field BorderX1                   float
+--- @field BorderX2                   float
+--- @field BorderSize                 float
+--- @field HostIndentX                float
+--- @field MinColumnWidth             float
+--- @field OuterPaddingX              float
+--- @field CellPaddingX               float
+--- @field CellSpacingX1              float
+--- @field CellSpacingX2              float
+--- @field InnerWidth                 float
+--- @field ColumnsGivenWidth          float
+--- @field ColumnsAutoFitWidth        float
+--- @field ColumnsStretchSumWeights   float
+--- @field ResizedColumnNextWidth     float
+--- @field ResizeLockMinContentsX2    float
+--- @field RefScale                   float
+--- @field AngledHeadersHeight        float
+--- @field AngledHeadersSlope         float
+--- @field OuterRect                  ImRect
+--- @field InnerRect                  ImRect
+--- @field WorkRect                   ImRect
+--- @field InnerClipRect              ImRect
+--- @field BgClipRect                 ImRect
+--- @field Bg0ClipRectForDrawCmd      ImRect
+--- @field Bg2ClipRectForDrawCmd      ImRect
+--- @field HostClipRect               ImRect
+--- @field HostBackupInnerClipRect    ImRect
+--- @field OuterWindow                ImGuiWindow?
+--- @field InnerWindow                ImGuiWindow?
+--- @field ColumnsNames               string[]
+--- @field DrawSplitter               ImDrawListSplitter?
+--- @field InstanceDataFirst          ImGuiTableInstanceData
+--- @field InstanceDataExtra          ImVector<ImGuiTableInstanceData>
+--- @field SortSpecs                  ImGuiTableSortSpecs
+--- @field SortSpecsMulti             ImVector<ImGuiTableColumnSortSpecs>
+--- @field SortSpecsSingle            ImGuiTableColumnSortSpecs
+--- @field SortSpecsCount             ImGuiTableColumnIdx
+--- @field ColumnsEnabledCount        ImGuiTableColumnIdx
+--- @field ColumnsEnabledFixedCount   ImGuiTableColumnIdx
+--- @field DeclColumnsCount           ImGuiTableColumnIdx
+--- @field AngledHeadersCount         ImGuiTableColumnIdx
+--- @field HoveredColumnBody          ImGuiTableColumnIdx
+--- @field HoveredColumnBorder        ImGuiTableColumnIdx
+--- @field HighlightColumnHeader      ImGuiTableColumnIdx
+--- @field AutoFitSingleColumn        ImGuiTableColumnIdx
+--- @field ResizedColumn              ImGuiTableColumnIdx
+--- @field LastResizedColumn          ImGuiTableColumnIdx
+--- @field HeldHeaderColumn           ImGuiTableColumnIdx
+--- @field LastHeldHeaderColumn       ImGuiTableColumnIdx
+--- @field ReorderColumn              ImGuiTableColumnIdx
+--- @field ReorderColumnDstOrder      ImGuiTableColumnIdx
+--- @field LeftMostEnabledColumn      ImGuiTableColumnIdx
+--- @field RightMostEnabledColumn     ImGuiTableColumnIdx
+--- @field LeftMostStretchedColumn    ImGuiTableColumnIdx
+--- @field RightMostStretchedColumn   ImGuiTableColumnIdx
+--- @field ContextPopupColumn         ImGuiTableColumnIdx
+--- @field FreezeRowsRequest          ImGuiTableColumnIdx
+--- @field FreezeRowsCount            ImGuiTableColumnIdx
+--- @field FreezeColumnsRequest       ImGuiTableColumnIdx
+--- @field FreezeColumnsCount         ImGuiTableColumnIdx
+--- @field RowCellDataCurrent         ImGuiTableColumnIdx
+--- @field DummyDrawChannel           ImGuiTableDrawChannelIdx
+--- @field Bg2DrawChannelCurrent      ImGuiTableDrawChannelIdx
+--- @field Bg2DrawChannelUnfrozen     ImGuiTableDrawChannelIdx
+--- @field NavLayer                   ImS8
+--- @field IsLayoutLocked             bool
+--- @field IsInsideRow                bool
+--- @field IsNewTable                 bool
+--- @field IsInitializing             bool
+--- @field IsReconcileMode            bool
+--- @field IsSortSpecsDirty           bool
+--- @field IsUsingHeaders             bool
+--- @field IsContextPopupOpen         bool
+--- @field DisableDefaultContextMenu  bool
+--- @field IsSettingsRequestLoad      bool
+--- @field IsSettingsDirty            bool
+--- @field IsDefaultDisplayOrder      bool
+--- @field IsDefaultVisibility        bool
+--- @field IsResetAllRequest          bool
+--- @field IsResetDisplayOrderRequest bool
+--- @field IsResetVisibilityRequest   bool
+--- @field IsResetSizesRequest        bool
+--- @field IsUnfrozenRows             bool
+--- @field IsDefaultSizingPolicy      bool
+--- @field IsActiveIdAliveBeforeTable bool
+--- @field IsActiveIdInTable          bool
+--- @field HasScrollbarYCurr          bool
+--- @field HasScrollbarYPrev          bool
+--- @field MemoryCompacted            bool
+--- @field HostSkipItems              bool
+
+--- @return ImGuiTable
+--- @nodiscard
+function ImGuiTable()
+    return {
+        ID                         = 0,
+        Flags                      = 0,
+        TempData                   = nil,
+        Columns                    = {},
+        DisplayOrderToIndex        = {},
+        RowCellData                = {},
+        EnabledMaskByDisplayOrder  = nil,
+        EnabledMaskByIndex         = nil,
+        VisibleMaskByIndex         = nil,
+        SettingsLoadedFlags        = 0,
+        SettingsOffset             = 0,
+        LastFrameActive            = -1,
+        ColumnsCount               = 0,
+        CurrentRow                 = 0,
+        CurrentColumn              = 0,
+        InstanceCurrent            = 0,
+        InstanceInteracted         = 0,
+        RowPosY1                   = 0.0,
+        RowPosY2                   = 0.0,
+        RowMinHeight               = 0.0,
+        RowCellPaddingY            = 0.0,
+        RowTextBaseline            = 0.0,
+        RowIndentOffsetX           = 0.0,
+        RowFlags                   = 0,
+        LastRowFlags               = 0,
+        RowBgColorCounter          = 0,
+        RowBgColor                 = { 0, 0 },
+        BorderColorStrong          = 0,
+        BorderColorLight           = 0,
+        BorderX1                   = 0.0,
+        BorderX2                   = 0.0,
+        BorderSize                 = 0.0,
+        HostIndentX                = 0.0,
+        MinColumnWidth             = 0.0,
+        OuterPaddingX              = 0.0,
+        CellPaddingX               = 0.0,
+        CellSpacingX1              = 0.0,
+        CellSpacingX2              = 0.0,
+        InnerWidth                 = 0.0,
+        ColumnsGivenWidth          = 0.0,
+        ColumnsAutoFitWidth        = 0.0,
+        ColumnsStretchSumWeights   = 0.0,
+        ResizedColumnNextWidth     = 0.0,
+        ResizeLockMinContentsX2    = 0.0,
+        RefScale                   = 0.0,
+        AngledHeadersHeight        = 0.0,
+        AngledHeadersSlope         = 0.0,
+        OuterRect                  = ImRect(),
+        InnerRect                  = ImRect(),
+        WorkRect                   = ImRect(),
+        InnerClipRect              = ImRect(),
+        BgClipRect                 = ImRect(),
+        Bg0ClipRectForDrawCmd      = ImRect(),
+        Bg2ClipRectForDrawCmd      = ImRect(),
+        HostClipRect               = ImRect(),
+        HostBackupInnerClipRect    = ImRect(),
+        OuterWindow                = nil,
+        InnerWindow                = nil,
+        ColumnsNames               = {},
+        DrawSplitter               = nil,
+        InstanceDataFirst          = ImGuiTableInstanceData(true),
+        InstanceDataExtra          = ImVector(ImGuiTableInstanceData),
+        SortSpecs                  = ImGuiTableSortSpecs(),
+        SortSpecsMulti             = ImVector(ImGuiTableColumnSortSpecs),
+        SortSpecsSingle            = ImGuiTableColumnSortSpecs(),
+        SortSpecsCount             = 0,
+        ColumnsEnabledCount        = 0,
+        ColumnsEnabledFixedCount   = 0,
+        DeclColumnsCount           = 0,
+        AngledHeadersCount         = 0,
+        HoveredColumnBody          = 0,
+        HoveredColumnBorder        = 0,
+        HighlightColumnHeader      = 0,
+        AutoFitSingleColumn        = 0,
+        ResizedColumn              = 0,
+        LastResizedColumn          = 0,
+        HeldHeaderColumn           = 0,
+        LastHeldHeaderColumn       = 0,
+        ReorderColumn              = 0,
+        ReorderColumnDstOrder      = 0,
+        LeftMostEnabledColumn      = 0,
+        RightMostEnabledColumn     = 0,
+        LeftMostStretchedColumn    = 0,
+        RightMostStretchedColumn   = 0,
+        ContextPopupColumn         = 0,
+        FreezeRowsRequest          = 0,
+        FreezeRowsCount            = 0,
+        FreezeColumnsRequest       = 0,
+        FreezeColumnsCount         = 0,
+        RowCellDataCurrent         = 0,
+        DummyDrawChannel           = 0,
+        Bg2DrawChannelCurrent      = 0,
+        Bg2DrawChannelUnfrozen     = 0,
+        NavLayer                   = 0,
+        IsLayoutLocked             = false,
+        IsInsideRow                = false,
+        IsNewTable                 = false,
+        IsInitializing             = false,
+        IsReconcileMode            = false,
+        IsSortSpecsDirty           = false,
+        IsUsingHeaders             = false,
+        IsContextPopupOpen         = false,
+        DisableDefaultContextMenu  = false,
+        IsSettingsRequestLoad      = false,
+        IsSettingsDirty            = false,
+        IsDefaultDisplayOrder      = false,
+        IsDefaultVisibility        = false,
+        IsResetAllRequest          = false,
+        IsResetDisplayOrderRequest = false,
+        IsResetVisibilityRequest   = false,
+        IsResetSizesRequest        = false,
+        IsUnfrozenRows             = false,
+        IsDefaultSizingPolicy      = false,
+        IsActiveIdAliveBeforeTable = false,
+        IsActiveIdInTable          = false,
+        HasScrollbarYCurr          = false,
+        HasScrollbarYPrev          = false,
+        MemoryCompacted            = false,
+        HostSkipItems              = false,
+    }
+end
+
+--- @class (exact) ImGuiTableTempData
+--- @field WindowID                     ImGuiID
+--- @field TableIndex                   ImGuiID # LUA: ID replaces pool index
+--- @field LastTimeActive               float
+--- @field AngledHeadersExtraWidth      float
+--- @field BorderOuterSizes             ImRect
+--- @field AngledHeadersRequests        ImVector<ImGuiTableHeaderData>
+--- @field ReconcileColumnsRequests     ImVector<ImGuiTableReconcileColumnData>
+--- @field OldColumnsData               ImGuiTableColumn[]?
+--- @field UserOuterSize                ImVec2
+--- @field DrawSplitter                 ImDrawListSplitter
+--- @field HostBackupWorkRect           ImRect
+--- @field HostBackupParentWorkRect     ImRect
+--- @field HostBackupPrevLineSize       ImVec2
+--- @field HostBackupCurrLineSize       ImVec2
+--- @field HostBackupCursorMaxPos       ImVec2
+--- @field HostBackupColumnsOffset      ImVec1
+--- @field HostBackupItemWidth          float
+--- @field HostBackupItemWidthStackSize int
+--- @field HostBackupLayoutType         ImGuiLayoutType
+
+--- @return ImGuiTableTempData
+--- @nodiscard
+function ImGuiTableTempData()
+    return {
+        WindowID                     = 0,
+        TableIndex                   = 0,
+        LastTimeActive               = -1.0,
+        AngledHeadersExtraWidth      = 0.0,
+        BorderOuterSizes             = ImRect(),
+        AngledHeadersRequests        = ImVector(ImGuiTableHeaderData),
+
+        ReconcileColumnsRequests     = ImVector(),
+        OldColumnsData               = nil,
+
+        UserOuterSize                = ImVec2(0.0, 0.0),
+        DrawSplitter                 = ImDrawListSplitter(),
+
+        HostBackupWorkRect           = ImRect(),
+        HostBackupParentWorkRect     = ImRect(),
+        HostBackupPrevLineSize       = ImVec2(0.0, 0.0),
+        HostBackupCurrLineSize       = ImVec2(0.0, 0.0),
+        HostBackupCursorMaxPos       = ImVec2(0.0, 0.0),
+        HostBackupColumnsOffset      = ImVec1(0.0),
+        HostBackupItemWidth          = 0.0,
+        HostBackupItemWidthStackSize = 0,
+        HostBackupLayoutType         = 0,
+    }
+end
+
+--- @class (exact) ImGuiTableColumnSettings
+--- @field WidthOrWeight float
+--- @field ID            ImGuiID
+--- @field Index         ImGuiTableColumnIdx
+--- @field DisplayOrder  ImGuiTableColumnIdx
+--- @field SortOrder     ImGuiTableColumnIdx
+--- @field SortDirection ImU8
+--- @field IsEnabled     ImS8
+--- @field IsStretch     ImU8
+--- @field IsLoaded      bool
+
+--- @return ImGuiTableColumnSettings
+--- @nodiscard
+function ImGuiTableColumnSettings()
+    return {
+        WidthOrWeight = 0.0,
+        ID            = 0,
+        Index         = -1,
+        DisplayOrder  = -1,
+        SortOrder     = -1,
+        SortDirection = ImGuiSortDirection.None,
+        IsEnabled     = -1,
+        IsStretch     = 0,
+        IsLoaded      = false,
+    }
+end
+
+--- @class (exact) ImGuiTableSettings
+--- @field ID                      ImGuiID
+--- @field SaveFlags               ImGuiTableFlags
+--- @field RefScale                float
+--- @field ColumnsCount            ImGuiTableColumnIdx
+--- @field ColumnsCountMax         ImGuiTableColumnIdx
+--- @field LastUsedDate            ImGuiPackedDate
+--- @field WantApply               bool
+--- @field private _ColumnSettings ImGuiTableColumnSettings[] # LUA: Tail column records live in a separate array
+local IMGUI_TABLE_SETTINGS = {}
+IMGUI_TABLE_SETTINGS.__index = IMGUI_TABLE_SETTINGS
+
+--- @return ImGuiTableSettings
+--- @nodiscard
+function ImGuiTableSettings()
+    return setmetatable({
+        ID              = 0,
+        SaveFlags       = 0,
+        RefScale        = 0.0,
+        ColumnsCount    = 0,
+        ColumnsCountMax = 0,
+        LastUsedDate    = ImGuiPackedDate(),
+        WantApply       = false,
+        _ColumnSettings = {},
+    }, IMGUI_TABLE_SETTINGS)
+end
+
+--- @return ImGuiTableColumnSettings[]
+function IMGUI_TABLE_SETTINGS:GetColumnSettings()
+    return self._ColumnSettings
+end
+
+--- @param tbl         ImGuiTable
+--- @param instance_no int # 0-based
+--- @return ImGuiTableInstanceData
+function ImGui.TableGetInstanceData(tbl, instance_no)
+    if instance_no == 0 then
+        return tbl.InstanceDataFirst
+    end
+    return tbl.InstanceDataExtra.Data[instance_no]
+end
+
+--- @param tbl         ImGuiTable
+--- @param instance_no int # 0-based
+--- @return ImGuiID
+function ImGui.TableGetInstanceID(tbl, instance_no)
+    return ImGui.TableGetInstanceData(tbl, instance_no).TableInstanceID
+end
 
 --- @class ImGuiWindowSettings
 --- @field ID           int     # Window ID
@@ -2682,6 +3479,12 @@ end
 --- @field ColumnsOffset                 ImVec1
 --- @field GroupOffset                   ImVec1
 --- @field CursorStartPosLossyness       ImVec2
+--- @field NavLayerCurrent               ImGuiNavLayer
+--- @field NavLayersActiveMask           short
+--- @field NavLayersActiveMaskNext       short
+--- @field NavIsScrollPushableX          bool
+--- @field NavHideHighlightOneFrame      bool
+--- @field NavWindowHasScrollY           bool
 --- @field TextWrapPos                   float
 --- @field TextWrapPosStack              ImVector
 --- @field MenuBarAppending              bool
@@ -2692,6 +3495,7 @@ end
 --- @field TreeRecordsClippedNodesY2Mask ImU32
 --- @field StateStorage                  ImGuiStorage<int>?
 --- @field ChildWindows                  ImVector<ImGuiWindow>
+--- @field CurrentTableIdx               ImGuiID? # LUA: ID replaces pool index; nil denotes no table
 --- @field LayoutType                    ImGuiLayoutType
 --- @field ChildItemStatusFlags          ImGuiItemStatusFlags
 
@@ -2718,6 +3522,13 @@ local function ImGuiWindowTempData()
         GroupOffset             = ImVec1(),
         CursorStartPosLossyness = ImVec2(),
 
+        NavLayerCurrent          = ImGuiNavLayer.Main,
+        NavLayersActiveMask      = 0,
+        NavLayersActiveMaskNext  = 0,
+        NavIsScrollPushableX     = false,
+        NavHideHighlightOneFrame = false,
+        NavWindowHasScrollY      = false,
+
         ItemWidth = 0,
         ItemWidthDefault = 0,
         TextWrapPos = 0,
@@ -2733,6 +3544,7 @@ local function ImGuiWindowTempData()
 
         ChildWindows = ImVector(),
         StateStorage = nil,
+        CurrentTableIdx = nil,
 
         LayoutType = nil,
         ChildItemStatusFlags = ImGuiItemStatusFlags.None
@@ -3567,15 +4379,16 @@ ImGuiLocKey = {
     TableReset                    = 5,
     TableResetOrder               = 6,
     TableResetVisibility          = 7,
-    WindowingMainMenuBar          = 8,
-    WindowingPopup                = 9,
-    WindowingUntitled             = 10,
-    OpenLink_s                    = 11,
-    CopyLink                      = 12,
-    DockingHideTabBar             = 13,
-    DockingHoldShiftToDock        = 14,
-    DockingDragToUndockOrMoveNode = 15,
-    COUNT                         = 15
+    TableResetSizing              = 8,
+    WindowingMainMenuBar          = 9,
+    WindowingPopup                = 10,
+    WindowingUntitled             = 11,
+    OpenLink_s                    = 12,
+    CopyLink                      = 13,
+    DockingHideTabBar             = 14,
+    DockingHoldShiftToDock        = 15,
+    DockingDragToUndockOrMoveNode = 16,
+    COUNT                         = 16
 }
 
 --- @class ImGuiLocEntry
