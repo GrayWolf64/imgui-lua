@@ -61,10 +61,12 @@ Unsupported table demos remain explicit `-- TODO:` stubs rather than invented su
 - Hybrid helpers such as `ImMin`/`ImMax` support numbers and vectors. In numeric-only measured loops, direct `math.min`/`math.max`, function-local aliases, or explicit scalar branches may avoid type dispatch. Profile before broad replacement.
 - Preserve upstream tessellation and DrawList behavior. Avoid specialized widget-only renderers unless measured gain clearly justifies divergence.
 - Allocation reduction and CPU reduction are separate claims; measure both.
+- Do not adopt client-wide LuaJIT tuning in the library, backend, or example. `jit.opt.start("maxmcode=2048")` improved the benchmark but was rejected because it changes global settings; optimize under existing settings instead.
 
 ## Style
 
 - Preserve CRLF line endings; verify after edits.
+- In-function configuration guards standing in for C++ preprocessor directives use column-1 `if`/`else`/`end`, without adding indentation to the guarded code (see `IMGUI_LJ_STRFIND` in `ImStd.strchr`). Top-level guards may indent their bodies normally.
 - Comments added during ports have no trailing period.
 - Keep comments sparse. Use concise `LUA:` comments only for non-obvious semantic adaptations.
 - Keep `--- @field` annotations aligned within their block.

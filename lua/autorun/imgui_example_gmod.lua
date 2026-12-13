@@ -8,6 +8,7 @@ if SERVER then
     AddCSLuaFile"imgui_internal.lua"
     AddCSLuaFile"imgui_draw.lua"
     AddCSLuaFile"imgui_widgets.lua"
+    AddCSLuaFile"imgui_tables.lua"
     AddCSLuaFile"imgui.lua"
     AddCSLuaFile"imgui_demo.lua"
     AddCSLuaFile"backends/imgui_impl_gmod.lua"

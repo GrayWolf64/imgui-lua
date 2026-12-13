@@ -3213,6 +3213,55 @@ function ImGui.DragScalar(label, data_type, data, v_speed, min, max, format, fla
     return data, value_changed
 end
 
+--- @param label      string
+--- @param data_type  ImGuiDataType
+--- @param v          number[]
+--- @param components int
+--- @param v_speed?   float
+--- @param v_min?     number
+--- @param v_max?     number
+--- @param format?    string
+--- @param flags?     ImGuiSliderFlags
+--- @return bool
+function ImGui.DragScalarN(label, data_type, v, components, v_speed, v_min, v_max, format, flags)
+    if v_speed == nil then v_speed = 1.0 end
+    if flags   == nil then flags   = 0   end
+
+    local window = ImGui.GetCurrentWindow()
+    if window.SkipItems then
+        return false
+    end
+
+    local g = GImGui
+    local value_changed = false
+    ImGui.BeginGroup()
+    ImGui.PushID(label)
+    ImGui.PushMultiItemsWidths(components, ImGui.CalcItemWidth())
+    for i = 1, components do
+        ImGui.PushID(i - 1)
+        if i > 1 then
+            ImGui.SameLine(0, g.Style.ItemInnerSpacing.x)
+        end
+        if bit.band(flags, ImGuiSliderFlags.ColorMarkers) ~= 0 then
+            ImGui.SetNextItemColorMarker(GDefaultRgbaColorMarkers[i])
+        end
+        local changed
+        v[i], changed = ImGui.DragScalar("", data_type, v[i], v_speed, v_min, v_max, format, flags)
+        value_changed = value_changed or changed
+        ImGui.PopID()
+        ImGui.PopItemWidth()
+    end
+    ImGui.PopID()
+
+    local label_end = ImGui.FindRenderedTextEnd(label)
+    if label_end > 1 then
+        ImGui.SameLine(0, g.Style.ItemInnerSpacing.x)
+        ImGui.TextEx(label, label_end)
+    end
+    ImGui.EndGroup()
+    return value_changed
+end
+
 --- @param label    string
 --- @param v        float
 --- @param v_speed? float
@@ -3228,6 +3277,24 @@ function ImGui.DragFloat(label, v, v_speed, v_min, v_max, format, flags)
     if flags   == nil then flags   = 0      end
 
     return ImGui.DragScalar(label, ImGuiDataType.Float, v, v_speed, v_min, v_max, format, flags)
+end
+
+--- @param label    string
+--- @param v        [float, float]
+--- @param v_speed? float
+--- @param v_min?   float
+--- @param v_max?   float
+--- @param format?  string
+--- @param flags?   ImGuiSliderFlags
+--- @return bool
+function ImGui.DragFloat2(label, v, v_speed, v_min, v_max, format, flags)
+    if v_speed == nil then v_speed = 1.0    end
+    if v_min   == nil then v_min   = 0.0    end
+    if v_max   == nil then v_max   = 0.0    end
+    if format  == nil then format  = "%.3f" end
+    if flags   == nil then flags   = 0      end
+
+    return ImGui.DragScalarN(label, ImGuiDataType.Float, v, 2, v_speed, v_min, v_max, format, flags)
 end
 
 --- @param label    string
@@ -6793,6 +6860,19 @@ function ImGui.TreeNode(label)
     end
     local id = window:GetID(label)
     return ImGui.TreeNodeBehavior(id, ImGuiTreeNodeFlags.None, label, nil)
+end
+
+--- @param label  string
+--- @param flags? ImGuiTreeNodeFlags
+--- @return bool
+function ImGui.TreeNodeEx(label, flags)
+    if flags == nil then flags = 0 end
+    local window = ImGui.GetCurrentWindow()
+    if window.SkipItems then
+        return false
+    end
+    local id = window:GetID(label)
+    return ImGui.TreeNodeBehavior(id, flags, label, nil)
 end
 
 --- @param storage_id ImGuiID

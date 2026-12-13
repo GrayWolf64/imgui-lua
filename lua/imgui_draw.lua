@@ -370,6 +370,21 @@ function ImGui.ShadeVertsLinearUV(draw_list, vert_start_idx, vert_end_idx, a, b,
     end
 end
 
+--- @param draw_list      ImDrawList
+--- @param vert_start_idx int # 1-based
+--- @param vert_end_idx   int # exclusive end
+--- @param pivot_in       ImVec2
+--- @param cos_a          float
+--- @param sin_a          float
+--- @param pivot_out      ImVec2
+function ImGui.ShadeVertsTransformPos(draw_list, vert_start_idx, vert_end_idx, pivot_in, cos_a, sin_a, pivot_out)
+    local verts = draw_list.VtxBuffer.Data
+    for vert_idx = vert_start_idx, vert_end_idx - 1 do
+        local vertex = verts[vert_idx]
+        ImVec2_Copy(vertex[1], ImRotate(vertex[1] - pivot_in, cos_a, sin_a) + pivot_out)
+    end
+end
+
 --- Forward Declarations
 local ImFontAtlasTextureAdd
 local ImFontAtlasTextureGrow
