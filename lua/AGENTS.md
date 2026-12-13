@@ -61,6 +61,7 @@ Unsupported table demos remain explicit `-- TODO:` stubs rather than invented su
 - Hybrid helpers such as `ImMin`/`ImMax` support numbers and vectors. In numeric-only measured loops, direct `math.min`/`math.max`, function-local aliases, or explicit scalar branches may avoid type dispatch. Profile before broad replacement.
 - Preserve upstream tessellation and DrawList behavior. Avoid specialized widget-only renderers unless measured gain clearly justifies divergence.
 - Allocation reduction and CPU reduction are separate claims; measure both.
+- Do not adopt client-wide LuaJIT tuning in the library, backend, or example. `jit.opt.start("maxmcode=2048")` improved the benchmark but was rejected because it changes global settings; optimize under existing settings instead.
 
 ## Style
 
