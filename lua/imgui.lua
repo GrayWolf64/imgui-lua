@@ -704,13 +704,13 @@ end
 --- @nodiscard
 function ImStd.ImTextCountLines(in_text, in_text_end)
     if in_text_end == nil then
-        in_text_end = string.find(in_text, "\0", 1, true) or (#in_text + 1)
+        in_text_end = ImStd.ImStrlen(in_text) + 1
     end
     local count = 0
     local in_text_pos = 1
     while in_text_pos < in_text_end do
-        local line_end = string.find(in_text, "\n", in_text_pos, true)
-        in_text_pos = line_end ~= nil and line_end < in_text_end and (line_end + 1) or in_text_end
+        local line_end = ImStd.ImMemchr(in_text, "\n", in_text_pos, in_text_end - in_text_pos)
+        in_text_pos = line_end ~= nil and (line_end + 1) or in_text_end
         count = count + 1
     end
     return count
