@@ -7513,7 +7513,7 @@ function ImGui.NewFrame()
     g.Time = g.Time + g.IO.DeltaTime
 
     g.FrameCount = g.FrameCount + 1
-    ImGuiPackedDate_Copy(g.SessionDate, ImGuiPackedDate(g.PlatformIO.Platform_SessionDate))
+    g.SessionDate = ImGuiPackedDate.Create(g.PlatformIO.Platform_SessionDate)
     g.TooltipOverrideCount = 0
     g.WindowsActiveCount = 0
     g.MenusIdSubmittedThisFrame:resize(0)

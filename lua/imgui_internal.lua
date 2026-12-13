@@ -1822,53 +1822,50 @@ local function ImGuiTextIndex()
     return setmetatable({ Offsets = ImVector(), EndOffset = 0 }, IMGUI_TEXT_INDEX)
 end
 
---- @class (exact) ImGuiPackedDate
---- @field Year  ImU16
---- @field Month ImU16
---- @field Day   ImU16
-local IMGUI_PACKED_DATE = {}
-IMGUI_PACKED_DATE.__index = IMGUI_PACKED_DATE
+-- LUA: Numeric value with year in bits 0-6, month in bits 7-10, day in bits 11-15
+--- @alias ImGuiPackedDate ImU16
+ImGuiPackedDate = {}
 
 --- @param yyyymmdd? int
 --- @return ImGuiPackedDate
---- @nodiscard
-function ImGuiPackedDate(yyyymmdd)
-    local this = setmetatable({ Year = 0, Month = 0, Day = 0 }, IMGUI_PACKED_DATE)
-    if yyyymmdd ~= nil then
-        local year = ImTrunc(yyyymmdd / 10000)
-        local month = ImTrunc(yyyymmdd / 100)
-        this.Year = bitAnd(year - 2000, 0x7F)
-        this.Month = bitAnd(month - year * 100, 0xF)
-        this.Day = bitAnd(yyyymmdd - month * 100, 0x1F)
-    end
-    return this
+function ImGuiPackedDate.Create(yyyymmdd)
+    if yyyymmdd == nil then return 0 end
+    local year = _Trunc(yyyymmdd / 10000)
+    local month = _Trunc(yyyymmdd / 100)
+    return bitOr(
+        bitAnd(year - 2000, 0x7F),
+        bitLShift(bitAnd(month - year * 100, 0xF), 7),
+        bitLShift(bitAnd(yyyymmdd - month * 100, 0x1F), 11))
 end
 
+--- @param date ImGuiPackedDate
 --- @return bool
-function IMGUI_PACKED_DATE:IsValid()
-    return self.Year ~= 0 and self.Month ~= 0 and self.Day ~= 0
+function ImGuiPackedDate.IsValid(date)
+    return bitAnd(date, 0x7F) ~= 0 and bitAnd(date, 0x780) ~= 0 and bitAnd(date, 0xF800) ~= 0
 end
 
+--- @param date ImGuiPackedDate
 --- @return int
-function IMGUI_PACKED_DATE:Unpack()
-    return self:IsValid() and ((self.Year + 2000) * 10000 + self.Month * 100 + self.Day) or 0
+function ImGuiPackedDate.Unpack(date)
+    if not ImGuiPackedDate.IsValid(date) then return 0 end
+    local year = bitAnd(date, 0x7F)
+    local month = bitAnd(bitRShift(date, 7), 0xF)
+    local day = bitAnd(bitRShift(date, 11), 0x1F)
+    return (year + 2000) * 10000 + month * 100 + day
 end
 
+--- @param date ImGuiPackedDate
 --- @param m int
-function IMGUI_PACKED_DATE:SubtractMonths(m)
+--- @return ImGuiPackedDate
+function ImGuiPackedDate.SubtractMonths(date, m)
+    local year = bitAnd(date, 0x7F)
+    local month = bitAnd(bitRShift(date, 7), 0xF)
     while m > 0 do
-        self.Year = bitAnd(self.Year - (self.Month == 1 and 1 or 0), 0x7F)
-        self.Month = self.Month == 1 and 12 or bitAnd(self.Month - 1, 0xF)
+        year = bitAnd(year - (month == 1 and 1 or 0), 0x7F)
+        month = month == 1 and 12 or bitAnd(month - 1, 0xF)
         m = m - 1
     end
-end
-
---- @param dest ImGuiPackedDate
---- @param src  ImGuiPackedDate
-function ImGuiPackedDate_Copy(dest, src)
-    dest.Year = src.Year
-    dest.Month = src.Month
-    dest.Day = src.Day
+    return bitOr(year, bitLShift(month, 7), bitAnd(date, 0xF800))
 end
 
 --- @class ImGuiDebugAllocEntry
@@ -2578,7 +2575,7 @@ function ImGuiContext(shared_font_atlas) -- TODO: tidy up / complete this struct
         UserTextures = ImVector(),
 
         -- Settings
-        SessionDate = ImGuiPackedDate(),
+        SessionDate = ImGuiPackedDate.Create(),
         SettingsDirtyTimer = 0.0,
         SettingsWindows = ImVector(),
         SettingsTables = ImVector(ImGuiTableSettings),
@@ -3380,7 +3377,7 @@ function ImGuiTableSettings()
         RefScale        = 0.0,
         ColumnsCount    = 0,
         ColumnsCountMax = 0,
-        LastUsedDate    = ImGuiPackedDate(),
+        LastUsedDate    = ImGuiPackedDate.Create(),
         WantApply       = false,
         _ColumnSettings = {},
     }, IMGUI_TABLE_SETTINGS)

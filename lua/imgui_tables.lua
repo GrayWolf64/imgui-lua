@@ -3243,7 +3243,7 @@ local function TableSettingsInit(settings, id, columns_count, columns_count_max)
     settings.RefScale = 0.0
     settings.ColumnsCount = 0
     settings.ColumnsCountMax = 0
-    ImGuiPackedDate_Copy(settings.LastUsedDate, ImGuiPackedDate())
+    settings.LastUsedDate = ImGuiPackedDate.Create()
     settings.WantApply = false
     local settings_column = settings:GetColumnSettings()
     for n = 1, columns_count_max do
@@ -3328,7 +3328,7 @@ function ImGui.TableSaveSettings(tbl)
         tbl.SettingsOffset = settings_index - 1
     end
     settings.ColumnsCount = tbl.ColumnsCount
-    ImGuiPackedDate_Copy(settings.LastUsedDate, g.SessionDate)
+    settings.LastUsedDate = g.SessionDate
 
     IM_ASSERT(settings.ID == tbl.ID)
     IM_ASSERT(settings.ColumnsCount == tbl.ColumnsCount and settings.ColumnsCountMax >= settings.ColumnsCount)
@@ -3395,7 +3395,7 @@ function ImGui.TableLoadSettings(tbl)
 
     tbl.SettingsLoadedFlags = settings.SaveFlags
     tbl.RefScale = settings.RefScale
-    ImGuiPackedDate_Copy(settings.LastUsedDate, g.SessionDate)
+    settings.LastUsedDate = g.SessionDate
 end
 
 --- @param tbl ImGuiTable
