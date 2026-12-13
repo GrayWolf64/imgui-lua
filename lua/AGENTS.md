@@ -66,6 +66,7 @@ Unsupported table demos remain explicit `-- TODO:` stubs rather than invented su
 ## Style
 
 - Preserve CRLF line endings; verify after edits.
+- In-function configuration guards standing in for C++ preprocessor directives use column-1 `if`/`else`/`end`, without adding indentation to the guarded code (see `IMGUI_LJ_STRFIND` in `ImStd.strchr`). Top-level guards may indent their bodies normally.
 - Comments added during ports have no trailing period.
 - Keep comments sparse. Use concise `LUA:` comments only for non-obvious semantic adaptations.
 - Keep `--- @field` annotations aligned within their block.

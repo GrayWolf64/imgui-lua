@@ -9,6 +9,8 @@ IMGUI_DISABLE_DEFAULT_FILE_FUNCTIONS = false -- Don't implement ImStd.ImFileOpen
 
 IMGUI_DISABLE_DEBUG_TOOLS = false -- Disable metrics/debugger and other debug tools: ShowMetricsWindow(), ShowDebugLogWindow() and ShowIDStackToolWindow() will be empty
 
+IMGUI_DISABLE_TIME_FUNCTIONS = false -- Disable default initialization of Platform_SessionDate
+
 -- NOTE: Changing this invalidates persisted string-derived IDs. You should choose the algorithm consistently across saves.
 IMGUI_USE_FNV1A = false -- Use legacy FNV-1a_32 hashing algorithm (which is deliberately chosen in early stages of this port)
 
@@ -1219,10 +1221,12 @@ function ImGui.Initialize()
 
     ImGui.LocalizeRegisterEntries(GLocalizationEntriesEnUS, #GLocalizationEntriesEnUS)
 
+if not IMGUI_DISABLE_TIME_FUNCTIONS then
     local session_datetime = os.date("*t")
     if session_datetime ~= nil then
         g.PlatformIO.Platform_SessionDate = session_datetime.year * 10000 + session_datetime.month * 100 + session_datetime.day
     end
+end
 
     local viewport = ImGuiViewportP()
     viewport.ID = IMGUI_VIEWPORT_DEFAULT_ID
