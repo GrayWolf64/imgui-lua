@@ -13,8 +13,6 @@ local bitNot    = bit.bnot
 local bitAnd    = bit.band; local bitOr       = bit.bor
 local bitLShift = bit.lshift; local bitRShift = bit.rshift
 
-local t_sort = table.sort
-
 IMGUI_PAYLOAD_TYPE_WINDOW = "_IMWINDOW"
 
 --- @alias ImGuiTableColumnIdx ImS16
@@ -122,21 +120,120 @@ function ImMax(lhs, rhs)
     end
 end
 
+-- LUA: `table.sort` is LuaJIT NYI and repeatedly calls Lua comparators from C.
+-- This impl sorts in place, and bounds worst-case time to O(n log n).
+do
+
+local function _InsertionSort(a, first, last, less)
+    -- Insert each element into the sorted prefix by shifting larger elements right.
+    for i = first + 1, last do
+        local value = a[i]
+        local j = i - 1
+        while j >= first and less(value, a[j]) do
+            a[j + 1] = a[j]
+            j = j - 1
+        end
+        a[j + 1] = value
+    end
+end
+
+local function _HeapSiftDown(a, first, root, size, less)
+    local value = a[first + root - 1]
+    -- Move the larger child up until the saved value fits in the max-heap.
+    while root * 2 <= size do
+        local child = root * 2
+        if child < size and less(a[first + child - 1], a[first + child]) then
+            child = child + 1
+        end
+        if not less(value, a[first + child - 1]) then
+            break
+        end
+        a[first + root - 1] = a[first + child - 1]
+        root = child
+    end
+    a[first + root - 1] = value
+end
+
+local function _HeapSort(a, first, last, less)
+    local count = last - first + 1
+    -- Build a max-heap from the bottom up.
+    for root = mathFloor(count / 2), 1, -1 do
+        _HeapSiftDown(a, first, root, count, less)
+    end
+    -- Move the maximum to the sorted suffix and restore the remaining heap.
+    for size = count, 2, -1 do
+        local last_index = first + size - 1
+        a[first], a[last_index] = a[last_index], a[first]
+        _HeapSiftDown(a, first, 1, size - 1, less)
+    end
+end
+
+local function IntroSort(a, first, last, depth, less)
+    while last - first + 1 > 16 do
+        -- Fall back to heapsort when partitioning exhausts the depth budget.
+        if depth == 0 then
+            _HeapSort(a, first, last, less)
+            return
+        end
+        depth = depth - 1
+
+        -- Choose the median of the first, middle, and last elements as the pivot.
+        local middle = mathFloor((first + last) / 2)
+        if less(a[middle], a[first]) then
+            a[middle], a[first] = a[first], a[middle]
+        end
+        if less(a[last], a[first]) then
+            a[last], a[first] = a[first], a[last]
+        end
+        if less(a[last], a[middle]) then
+            a[last], a[middle] = a[middle], a[last]
+        end
+
+        -- Partition around the pivot by swapping misplaced elements from both ends.
+        local pivot = a[middle]
+        local i, j = first, last
+        repeat
+            while less(a[i], pivot) do i = i + 1 end
+            while less(pivot, a[j]) do j = j - 1 end
+            if i <= j then
+                a[i], a[j] = a[j], a[i]
+                i = i + 1
+                j = j - 1
+            end
+        until i > j
+
+        -- Recurse into the smaller partition and iterate over the larger to bound stack usage.
+        if j - first < last - i then
+            IntroSort(a, first, j, depth, less)
+            first = i
+        else
+            IntroSort(a, i, last, depth, less)
+            last = j
+        end
+    end
+
+    -- Finish small partitions with insertion sort.
+    _InsertionSort(a, first, last, less)
+end
+
 --- @param base     table
 --- @param begin    int # 1-based start of the span
 --- @param count    int
 --- @param cmp_func fun(lhs, rhs): bool
 ImStd.ImQsort = function(base, begin, count, cmp_func)
     if count <= 1 then return end
-    if begin == 1 and count == #base then
-        t_sort(base, cmp_func)
-        return
+
+    -- Allow twice floor(log2(count)) partition levels before falling back to heapsort.
+    local depth = 0
+    local size = count
+    while size >= 2 do
+        depth = depth + 2
+        size = mathFloor(size / 2)
     end
 
-    local sorted = {}
-    for i = 1, count do sorted[i] = base[begin + i - 1] end
-    t_sort(sorted, cmp_func)
-    for i = 1, count do base[begin + i - 1] = sorted[i] end
+    IntroSort(base, begin, begin + count - 1, depth, cmp_func)
+end
+
 end
 
 --- @overload fun(v: number, mn: number, mx: number): number
