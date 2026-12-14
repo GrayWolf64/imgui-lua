@@ -8,6 +8,8 @@
 | ---------- | -------------------------------- |
 | Fonts(ttf) | Completed, syncing with `main`   |
 | Fonts(otf) | Not planned                      |
+| Widgets    | Not yet completed                |
+| Tables     | Completed, syncing with `main`   |
 | Viewports  | Completed, syncing with `docking`|
 | Docking    | Maybe soon                       |
 | Backends   | `Null`, `GMod`                   |

@@ -21,7 +21,7 @@
 | Plot | - | `PlotLines`, `PlotHistogram` | - |
 | Selectable | `DComboBox` | BeginCombo + EndCombo, Selectable(primitive widget), RadioButton | - |
 | Drag & Drop | `dragndrop` lib | **NYI** | - |
-| Table | `DListView` | **NYI** | `DListView` APIs are very limited compared to ImGui Tables API |
+| Table | `DListView` | Tables | `DListView` APIs are very limited compared to ImGui Tables API |
 | Bullet | - | Bullet, BulletText | - |
 | 3D Model Display | `DModelPanel` | **NYI** | Possible with `Image()` + user registered texture/RT that renders the scene |
 | HTML | `DHTML` | **NYI** | Possible with `Image()` + user registered texture/RT that renders the page |
