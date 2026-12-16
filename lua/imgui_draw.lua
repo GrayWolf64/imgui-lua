@@ -4863,10 +4863,10 @@ function IM_DRAW_LIST:PathRect(a, b, rounding, flags)
 end
 
 function IM_DRAW_LIST:_AddRectFilledBaked(p_min, p_max, col, r, tex_uvs, flags)
-    local uv_tl = ImVec2(tex_uvs.x, tex_uvs.y)
-    local uv_tr = ImVec2(tex_uvs.z, tex_uvs.y)
-    local uv_br = ImVec2(tex_uvs.z, tex_uvs.w)
-    local uv_bl = ImVec2(tex_uvs.x, tex_uvs.w)
+    local uv_tl = ImVec2(tex_uvs[1], tex_uvs[2])
+    local uv_tr = ImVec2(tex_uvs[3], tex_uvs[2])
+    local uv_br = ImVec2(tex_uvs[3], tex_uvs[4])
+    local uv_bl = ImVec2(tex_uvs[1], tex_uvs[4])
 
     self:PrimReserve(9 * 2 * 3, 4 * 4)
 
@@ -4877,25 +4877,25 @@ function IM_DRAW_LIST:_AddRectFilledBaked(p_min, p_max, col, r, tex_uvs, flags)
 
     local idx = self._VtxCurrentIdx
 
-    IM_APPEND_VTX(self, p_min.x,        p_min.y, uv_tl, col)
-    IM_APPEND_VTX(self, p_min.x + r_tl, p_min.y, uv_tr, col)
-    IM_APPEND_VTX(self, p_max.x - r_tr, p_min.y, uv_tr, col)
-    IM_APPEND_VTX(self, p_max.x,        p_min.y, uv_tl, col)
+    IM_APPEND_VTX(self, p_min[1],        p_min[2], uv_tl, col)
+    IM_APPEND_VTX(self, p_min[1] + r_tl, p_min[2], uv_tr, col)
+    IM_APPEND_VTX(self, p_max[1] - r_tr, p_min[2], uv_tr, col)
+    IM_APPEND_VTX(self, p_max[1],        p_min[2], uv_tl, col)
 
-    IM_APPEND_VTX(self, p_min.x,        p_min.y + r_tl, uv_bl, col)
-    IM_APPEND_VTX(self, p_min.x + r_tl, p_min.y + r_tl, uv_br, col)
-    IM_APPEND_VTX(self, p_max.x - r_tr, p_min.y + r_tr, uv_br, col)
-    IM_APPEND_VTX(self, p_max.x,        p_min.y + r_tr, uv_bl, col)
+    IM_APPEND_VTX(self, p_min[1],        p_min[2] + r_tl, uv_bl, col)
+    IM_APPEND_VTX(self, p_min[1] + r_tl, p_min[2] + r_tl, uv_br, col)
+    IM_APPEND_VTX(self, p_max[1] - r_tr, p_min[2] + r_tr, uv_br, col)
+    IM_APPEND_VTX(self, p_max[1],        p_min[2] + r_tr, uv_bl, col)
 
-    IM_APPEND_VTX(self, p_min.x,        p_max.y - r_bl, uv_bl, col)
-    IM_APPEND_VTX(self, p_min.x + r_bl, p_max.y - r_bl, uv_br, col)
-    IM_APPEND_VTX(self, p_max.x - r_br, p_max.y - r_br, uv_br, col)
-    IM_APPEND_VTX(self, p_max.x,        p_max.y - r_br, uv_bl, col)
+    IM_APPEND_VTX(self, p_min[1],        p_max[2] - r_bl, uv_bl, col)
+    IM_APPEND_VTX(self, p_min[1] + r_bl, p_max[2] - r_bl, uv_br, col)
+    IM_APPEND_VTX(self, p_max[1] - r_br, p_max[2] - r_br, uv_br, col)
+    IM_APPEND_VTX(self, p_max[1],        p_max[2] - r_br, uv_bl, col)
 
-    IM_APPEND_VTX(self, p_min.x,        p_max.y, uv_tl, col)
-    IM_APPEND_VTX(self, p_min.x + r_bl, p_max.y, uv_tr, col)
-    IM_APPEND_VTX(self, p_max.x - r_br, p_max.y, uv_tr, col)
-    IM_APPEND_VTX(self, p_max.x,        p_max.y, uv_tl, col)
+    IM_APPEND_VTX(self, p_min[1],        p_max[2], uv_tl, col)
+    IM_APPEND_VTX(self, p_min[1] + r_bl, p_max[2], uv_tr, col)
+    IM_APPEND_VTX(self, p_max[1] - r_br, p_max[2], uv_tr, col)
+    IM_APPEND_VTX(self, p_max[1],        p_max[2], uv_tl, col)
 
     for _ = 1, 3 do
         for _ = 1, 3 do
