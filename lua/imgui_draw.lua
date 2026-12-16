@@ -6114,7 +6114,7 @@ function IM_DRAW_LIST:_PathArcToFastEx(center, radius, a_min_sample, a_max_sampl
             end
 
             local s = self._Data.ArcFastVtx[sample_index + 1]
-            ImVec2_CopyV(self._Path.Data[out_ptr], center.x + s.x * radius, center.y + s.y * radius)
+            ImVec2_CopyV(self._Path.Data[out_ptr], center[1] + s[1] * radius, center[2] + s[2] * radius)
             out_ptr = out_ptr + 1
 
             a = a + a_step
@@ -6129,7 +6129,7 @@ function IM_DRAW_LIST:_PathArcToFastEx(center, radius, a_min_sample, a_max_sampl
             end
 
             local s = self._Data.ArcFastVtx[sample_index + 1]
-            ImVec2_CopyV(self._Path.Data[out_ptr], center.x + s.x * radius, center.y + s.y * radius)
+            ImVec2_CopyV(self._Path.Data[out_ptr], center[1] + s[1] * radius, center[2] + s[2] * radius)
             out_ptr = out_ptr + 1
 
             a = a - a_step
@@ -6145,7 +6145,7 @@ function IM_DRAW_LIST:_PathArcToFastEx(center, radius, a_min_sample, a_max_sampl
         end
 
         local s = self._Data.ArcFastVtx[normalized_max_sample + 1]
-        ImVec2_CopyV(self._Path.Data[out_ptr], center.x + s.x * radius, center.y + s.y * radius)
+        ImVec2_CopyV(self._Path.Data[out_ptr], center[1] + s[1] * radius, center[2] + s[2] * radius)
         out_ptr = out_ptr + 1
     end
 
